@@ -38,7 +38,7 @@ class Client:
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise DownloadError({"error": {"code": "WORKSPACE_INVALID", "message": "Workspace environment is missing or invalid"}}) from exc
 
-    def call(self, operation: str, *, timeout: float | None = None, **parameters):
+    def call(self, operation: str, /, *, timeout: float | None = None, **parameters):
         args = [self.binary, "api", "call", operation, "--input", "-"]
         if self.data is not None:
             args += ["--data", self.data]
@@ -88,6 +88,18 @@ class Client:
 
     def resume(self, task_id: str):
         return self.call("resume", id=task_id)
+
+    def submit(self, operation: str, parameters: dict, request_key: str | None = None):
+        return self.call("job.submit", operation=operation, input=parameters, request_key=request_key)
+
+    def job(self, job_id: str):
+        return self.call("job.get", id=job_id)
+
+    def cancel_job(self, job_id: str):
+        return self.call("job.cancel", id=job_id)
+
+    def retry_job(self, job_id: str):
+        return self.call("job.retry", id=job_id)
 
     def refresh(self, task_id: str):
         return self.call("source.refresh", id=task_id)

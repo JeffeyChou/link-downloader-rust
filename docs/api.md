@@ -104,3 +104,8 @@ Python SDK timeout still raises `subprocess.TimeoutExpired` after asking the CLI
 to stop; query `tasks`/`progress` to recover its persisted task ID. Windows uses
 Ctrl-Break where a console is available, with a bounded force-tree fallback; this
 path and Windows ACLs need real-platform qualification.
+
+Optional durable jobs are documented in [jobs.md](jobs.md). `job.submit` is only
+an acknowledgement: no worker starts automatically and queued is not completed.
+The Python SDK's generic operation name is positional-only, so payload keys such
+as `operation` remain available to `job.submit` without parameter collisions.

@@ -103,3 +103,16 @@ upstream source import without checking the exact revision's license.
   not a completed remote run; this repository has not been pushed anywhere.
 - Local verification: 31 regular Rust tests, real ffmpeg merge test, seven regular
   Python SDK/PTY/lifecycle tests, two opt-in real HLS tests, format and strict Clippy.
+
+## Durable queue milestone
+
+- Added explicit Rust worker and persisted job submit/get/list/cancel/retry APIs.
+  Ordinary downloads remain one-call operations without a worker.
+- Jobs freeze download options, bind probes/plans before payload work, deduplicate
+  explicit request keys transactionally, and never expose private request inputs.
+- Submission/cancellation works during an active transfer; an independent OS lease
+  prevents a second worker. Startup marks abandoned jobs interrupted, not replayed.
+- Four Rust queue tests cover idempotency/redaction, cancellation without network,
+  concurrent enqueue + worker exclusion + same-task resume, and interrupted replay.
+- Current local gate: 36 regular Rust tests, nine regular Python SDK/PTY tests,
+  formatting and strict Clippy. Optional real media tests remain a separate gate.

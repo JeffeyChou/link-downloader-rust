@@ -418,3 +418,7 @@ async fn verified_source_replacement_preserves_checkpoints() {
     let done = engine.resume(&id, CancellationToken::new()).await.unwrap();
     assert_eq!(std::fs::read(done.path).unwrap(), *fixture.data);
 }
+
+mod job_cases {
+    include!("job_cases.rs.inc");
+}

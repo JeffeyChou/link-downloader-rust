@@ -258,6 +258,8 @@ impl Fault {
                 | "NO_SUITABLE_VARIANT"
                 | "EXTRACTOR_HEADER_SCOPE"
                 | "SOURCE_UNVERIFIABLE"
+                | "QUEUE_FULL"
+                | "IDEMPOTENCY_CONFLICT"
         )
     }
 }

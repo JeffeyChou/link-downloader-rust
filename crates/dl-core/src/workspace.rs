@@ -46,6 +46,7 @@ impl Engine {
             ),
             ("docs/api.md", include_str!("../../../docs/api.md")),
             ("docs/media.md", include_str!("../../../docs/media.md")),
+            ("docs/jobs.md", include_str!("../../../docs/jobs.md")),
             (
                 "tools/select_small.py",
                 include_str!("../../../examples/select_small.py"),

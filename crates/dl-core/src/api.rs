@@ -32,6 +32,11 @@ pub fn describe() -> Value {
       "resume":{"required":["id"],"effect":"resume same task; revalidate origin and output"},
       "task":{"required":["id"],"effect":"read persisted snapshot"},
       "progress":{"required":["id"],"effect":"read durable segment/child checkpoints"},
+      "job.submit":{"required":["operation","input"],"optional":["request_key"],"effect":"persist an optional worker job; does not start a worker or transfer"},
+      "job.get":{"required":["id"],"effect":"read redacted queue snapshot and durable bindings"},
+      "jobs":{"optional":["limit"],"effect":"list up to 100 recent queue snapshots"},
+      "job.cancel":{"required":["id"],"effect":"cancel queued work or request active checkpoint cancellation"},
+      "job.retry":{"required":["id"],"effect":"explicitly requeue with original plan/task bindings"},
       "tasks":{"effect":"list persisted snapshots"},"capabilities":{"effect":"discover actual compiled features"}
      },
      "source":{"url":"absolute HTTP(S) URL","name":"optional filename","headers":"optional string map (private)"},
@@ -39,7 +44,7 @@ pub fn describe() -> Value {
      "not_an_agent":true
     })
 }
-fn source_from(object: &mut serde_json::Map<String, Value>) -> Result<Source, Fault> {
+pub(crate) fn source_from(object: &mut serde_json::Map<String, Value>) -> Result<Source, Fault> {
     let url = object.remove("url");
     let source = object.remove("source");
     match (url, source) {
@@ -53,13 +58,13 @@ fn source_from(object: &mut serde_json::Map<String, Value>) -> Result<Source, Fa
 pub fn input_error(message: impl Into<String>) -> Fault {
     Fault::new("INVALID_ARGUMENT", "input", &message.into())
 }
-fn id_from(object: &mut serde_json::Map<String, Value>) -> Result<String, Fault> {
+pub(crate) fn id_from(object: &mut serde_json::Map<String, Value>) -> Result<String, Fault> {
     object
         .remove("id")
         .and_then(|v| v.as_str().map(str::to_owned))
         .ok_or_else(|| input_error("id is required"))
 }
-fn empty(object: serde_json::Map<String, Value>) -> Result<(), Fault> {
+pub(crate) fn empty(object: serde_json::Map<String, Value>) -> Result<(), Fault> {
     if object.is_empty() {
         Ok(())
     } else {
@@ -77,6 +82,39 @@ pub async fn call(
         .cloned()
         .ok_or_else(|| input_error("Input must be an object"))?;
     match operation {
+        "job.submit" => {
+            let operation = object
+                .remove("operation")
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .ok_or_else(|| input_error("operation is required"))?;
+            let input = object
+                .remove("input")
+                .ok_or_else(|| input_error("input is required"))?;
+            let key: Option<String> =
+                serde_json::from_value(object.remove("request_key").unwrap_or(Value::Null))
+                    .map_err(|_| input_error("request_key must be a string"))?;
+            empty(object)?;
+            Ok(json!(engine.submit_job(
+                &operation,
+                input,
+                key.as_deref()
+            )?))
+        }
+        "job.get" | "job.cancel" | "job.retry" => {
+            let id = id_from(&mut object)?;
+            empty(object)?;
+            Ok(json!(match operation {
+                "job.get" => engine.job(&id)?,
+                "job.cancel" => engine.cancel_job(&id)?,
+                _ => engine.retry_job(&id)?,
+            }))
+        }
+        "jobs" => {
+            let limit: usize = serde_json::from_value(object.remove("limit").unwrap_or(json!(100)))
+                .map_err(|_| input_error("limit must be an integer"))?;
+            empty(object)?;
+            Ok(json!(engine.jobs(limit)?))
+        }
         "download" => {
             let source = source_from(&mut object)?;
             let options = serde_json::from_value(Value::Object(object))

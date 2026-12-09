@@ -77,6 +77,20 @@ class SDKTests(unittest.TestCase):
             self.assertEqual(json.loads(stdout)["error"]["code"], "CANCELLED")
             self.assertEqual(self.client.call("tasks")[0]["status"], "paused")
 
+    def test_explicit_worker_and_job_sdk(self):
+        parameters = {"url": self.url, "output": str(self.directory / "out")}
+        job = self.client.submit("download", parameters, request_key="once")
+        self.assertEqual(job["status"], "queued")
+        self.assertEqual(self.client.call("tasks"), [])
+        worker = subprocess.run([self.client.binary, "worker", "--once", "--data", str(self.directory / "state")], capture_output=True, text=True, check=True, timeout=10)
+        self.assertEqual(json.loads(worker.stdout)["data"]["processed"], 1)
+        done = self.client.job(job["id"])
+        self.assertEqual(done["status"], "completed")
+        self.assertEqual(Path(done["result"]["data"]["path"]).read_bytes(), self.payload)
+        self.assertNotIn(self.url, json.dumps(done))
+        self.assertEqual(self.client.submit("download", parameters, request_key="once")["id"], job["id"])
+        self.assertIsNone(self.client.call("jobs", limit=1)[0]["result"])
+
     def test_frozen_plan_is_idempotent(self):
         probe = self.client.probe(self.url)
         plan = self.client.plan(probe["id"], output=str(self.directory / "out"))

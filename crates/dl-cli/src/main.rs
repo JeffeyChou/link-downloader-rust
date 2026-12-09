@@ -76,6 +76,14 @@ enum Command {
         id: String,
     },
     Tasks,
+    Jobs {
+        #[command(subcommand)]
+        command: Jobs,
+    },
+    Worker {
+        #[arg(long)]
+        once: bool,
+    },
     Doctor,
     Expand {
         id: String,
@@ -85,6 +93,29 @@ enum Command {
     Api {
         #[command(subcommand)]
         command: Api,
+    },
+}
+#[derive(Subcommand)]
+enum Jobs {
+    Submit {
+        operation: String,
+        #[arg(long, default_value = "-")]
+        input: String,
+        #[arg(long)]
+        request_key: Option<String>,
+    },
+    Get {
+        id: String,
+    },
+    List {
+        #[arg(long, default_value_t = 100)]
+        limit: usize,
+    },
+    Cancel {
+        id: String,
+    },
+    Retry {
+        id: String,
     },
 }
 #[derive(Subcommand)]
@@ -261,6 +292,22 @@ async fn run(cli: Cli, cancel: CancellationToken) -> Result<Value, Fault> {
         Command::Resume { id } => Ok(json!(engine.resume(&id, cancel).await?)),
         Command::Refresh { id } => Ok(json!(engine.refresh_source(&id, cancel).await?)),
         Command::Task { id } => Ok(json!(engine.task(&id)?)),
+        Command::Worker { once } => engine.run_worker(once, cancel).await,
+        Command::Jobs { command } => match command {
+            Jobs::Submit {
+                operation,
+                input,
+                request_key,
+            } => Ok(json!(engine.submit_job(
+                &operation,
+                read_input(&input)?,
+                request_key.as_deref()
+            )?)),
+            Jobs::Get { id } => Ok(json!(engine.job(&id)?)),
+            Jobs::List { limit } => Ok(json!(engine.jobs(limit)?)),
+            Jobs::Cancel { id } => Ok(json!(engine.cancel_job(&id)?)),
+            Jobs::Retry { id } => Ok(json!(engine.retry_job(&id)?)),
+        },
         Command::Tasks => Ok(json!(engine.tasks()?)),
         Command::Doctor => {
             Ok(dl_core::media::doctor(&dl_core::media::Tools::default(), &cancel).await)

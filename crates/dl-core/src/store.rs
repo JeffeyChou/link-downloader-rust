@@ -49,6 +49,9 @@ impl Store {
           CREATE TABLE IF NOT EXISTS probes(id TEXT PRIMARY KEY, body TEXT NOT NULL, source TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, body TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY, body TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, status TEXT NOT NULL, body TEXT NOT NULL);
+          CREATE INDEX IF NOT EXISTS job_status ON jobs(status);
+          CREATE TABLE IF NOT EXISTS job_requests(key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, job_id TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS segments(task_id TEXT, idx INTEGER, start INTEGER, end INTEGER, done INTEGER, PRIMARY KEY(task_id,idx));").map_err(db_error)?;
         Ok(Self {
             home: home.into(),
@@ -90,21 +93,161 @@ impl Store {
             .transpose()
     }
     pub fn lock(&self) -> Result<Guard, Fault> {
+        self.named_lock(
+            "writer.lock",
+            "Another operation is mutating this data directory",
+        )
+    }
+    pub fn worker_lock(&self) -> Result<Guard, Fault> {
+        self.named_lock("worker.lock", "Another worker owns this data directory")
+    }
+    fn named_lock(&self, name: &str, message: &str) -> Result<Guard, Fault> {
         let file = OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
-            .open(self.home.join("writer.lock"))
+            .open(self.home.join(name))
             .map_err(|e| Fault::io("state", e))?;
-        FileExt::try_lock_exclusive(&file).map_err(|_| {
-            Fault::new(
-                "BUSY",
-                "state",
-                "Another operation is mutating this data directory",
-            )
-        })?;
+        FileExt::try_lock_exclusive(&file).map_err(|_| Fault::new("BUSY", "state", message))?;
         Ok(Guard(file))
+    }
+    pub fn job(&self, id: &str) -> Result<crate::jobs::SavedJob, Fault> {
+        let body: Option<String> = self
+            .conn
+            .lock()
+            .map_err(db_error)?
+            .query_row("SELECT body FROM jobs WHERE id=?1", [id], |r| r.get(0))
+            .optional()
+            .map_err(db_error)?;
+        serde_json::from_str(&body.ok_or_else(|| Fault::new("NOT_FOUND", "job", "Unknown job ID"))?)
+            .map_err(db_error)
+    }
+    pub fn jobs(
+        &self,
+        status: Option<&str>,
+        limit: usize,
+        ascending: bool,
+    ) -> Result<Vec<crate::jobs::SavedJob>, Fault> {
+        let conn = self.conn.lock().map_err(db_error)?;
+        let sql = format!(
+            "SELECT {} FROM jobs WHERE {} ORDER BY rowid {} LIMIT ?2",
+            // Public unfiltered lists omit private inputs and potentially large
+            // completed results. Filtered reads are worker-internal records.
+            if status.is_none() {
+                "json_set(body,'$.input',NULL,'$.result',NULL)"
+            } else {
+                "body"
+            },
+            if status.is_some() {
+                "status=?1"
+            } else {
+                "?1 IS NULL"
+            },
+            if ascending { "ASC" } else { "DESC" }
+        );
+        let mut query = conn.prepare(&sql).map_err(db_error)?;
+        query
+            .query_map(params![status, limit], |r| r.get::<_, String>(0))
+            .map_err(db_error)?
+            .map(|row| serde_json::from_str(&row.map_err(db_error)?).map_err(db_error))
+            .collect()
+    }
+    pub fn create_job(
+        &self,
+        job: crate::jobs::SavedJob,
+        key: Option<&str>,
+        fingerprint: &str,
+    ) -> Result<crate::jobs::SavedJob, Fault> {
+        let mut conn = self.conn.lock().map_err(db_error)?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(db_error)?;
+        if let Some(key) = key {
+            let existing: Option<(String, String)> = tx
+                .query_row(
+                    "SELECT job_id,fingerprint FROM job_requests WHERE key=?1",
+                    [key],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+                .map_err(db_error)?;
+            if let Some((id, old)) = existing {
+                if old != fingerprint {
+                    return Err(Fault::new(
+                        "IDEMPOTENCY_CONFLICT",
+                        "job",
+                        "This request key was already used with different inputs",
+                    ));
+                }
+                let body: String = tx
+                    .query_row("SELECT body FROM jobs WHERE id=?1", [id], |r| r.get(0))
+                    .map_err(db_error)?;
+                return serde_json::from_str(&body).map_err(db_error);
+            }
+        }
+        let count: u64 = tx
+            .query_row(
+                "SELECT count(*) FROM jobs WHERE status IN ('queued','running')",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(db_error)?;
+        if count >= 1000 {
+            return Err(Fault::new(
+                "QUEUE_FULL",
+                "job",
+                "At most 1000 queued/running jobs are accepted",
+            ));
+        }
+        tx.execute(
+            "INSERT INTO jobs VALUES (?1,?2,?3)",
+            params![
+                job.id,
+                job.status.key(),
+                serde_json::to_string(&job).map_err(db_error)?
+            ],
+        )
+        .map_err(db_error)?;
+        if let Some(key) = key {
+            tx.execute(
+                "INSERT INTO job_requests VALUES (?1,?2,?3)",
+                params![key, fingerprint, job.id],
+            )
+            .map_err(db_error)?;
+        }
+        tx.commit().map_err(db_error)?;
+        Ok(job)
+    }
+    pub fn update_job<R>(
+        &self,
+        id: &str,
+        update: impl FnOnce(&mut crate::jobs::SavedJob) -> Result<R, Fault>,
+    ) -> Result<R, Fault> {
+        let mut conn = self.conn.lock().map_err(db_error)?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(db_error)?;
+        let body: Option<String> = tx
+            .query_row("SELECT body FROM jobs WHERE id=?1", [id], |r| r.get(0))
+            .optional()
+            .map_err(db_error)?;
+        let mut job: crate::jobs::SavedJob = serde_json::from_str(
+            &body.ok_or_else(|| Fault::new("NOT_FOUND", "job", "Unknown job ID"))?,
+        )
+        .map_err(db_error)?;
+        let result = update(&mut job)?;
+        tx.execute(
+            "UPDATE jobs SET status=?2,body=?3 WHERE id=?1",
+            params![
+                id,
+                job.status.key(),
+                serde_json::to_string(&job).map_err(db_error)?
+            ],
+        )
+        .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
+        Ok(result)
     }
     pub fn put_probe(&self, probe: &Probe, source: &Source) -> Result<(), Fault> {
         self.conn
