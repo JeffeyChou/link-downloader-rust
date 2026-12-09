@@ -90,6 +90,11 @@ class SDKTests(unittest.TestCase):
         self.assertNotIn(self.url, json.dumps(done))
         self.assertEqual(self.client.submit("download", parameters, request_key="once")["id"], job["id"])
         self.assertIsNone(self.client.call("jobs", limit=1)[0]["result"])
+        events = self.client.events()
+        self.assertTrue(any(e["id"] == job["id"] and e["status"] == "completed" for e in events["events"]))
+        self.assertEqual(self.client.events(after=events["cursor"])["events"], [])
+        cli = subprocess.run([self.client.binary, "events", "--data", str(self.directory / "state"), "--after", str(events["cursor"])], capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(cli.stdout)["data"]["cursor"], events["cursor"])
 
     def test_frozen_plan_is_idempotent(self):
         probe = self.client.probe(self.url)

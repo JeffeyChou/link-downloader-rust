@@ -125,3 +125,20 @@ upstream source import without checking the exact revision's license.
 - Media tasks track the expected input count so partially expanded children cannot
   appear to constitute a complete byte total. A two-track cancellation test covers it.
 - Cursor ordering, pagination, persistence and redaction have dedicated fixture tests.
+
+## HTTP credential boundaries
+
+- Authenticated/custom-header sources refuse cross-origin redirects, while ordinary
+  public redirects remain supported. No automatic Referer can expose a signed URL.
+- Redirects refuse embedded credentials and HTTPS downgrades. Malformed headers fail
+  before sending; private header values are marked sensitive in request structures.
+- HLS cross-origin children keep only public request metadata, including dropping
+  custom API keys, not just conventional Cookie/Authorization headers.
+- Local redirect fixtures check zero requests at credential-bearing cross-origin
+  destinations, public redirect success, signed Referer omission and userinfo refusal.
+
+Latest local checks for these milestones: 43 regular Rust tests, the explicit real
+ffmpeg merge test, nine regular Python SDK/PTY tests, and both real TS/fMP4 HLS
+tests passed. Formatting, strict Clippy and diff whitespace checks passed. Python
+LSP checks are clean; Rust LSP is unavailable here, so Cargo results are the Rust
+check evidence. This does not qualify remote CI, Windows/Linux or real-site parity.

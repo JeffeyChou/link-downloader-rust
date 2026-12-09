@@ -4,7 +4,7 @@ use crate::{
     store::Store,
 };
 use futures_util::StreamExt;
-use reqwest::{Client, StatusCode, header};
+use reqwest::{StatusCode, header};
 use std::{path::PathBuf, time::Duration};
 use tokio::{
     fs::{File, OpenOptions},
@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 
 #[derive(Clone)]
 pub(crate) struct Transfer {
-    pub client: Client,
+    pub client: http::Client,
     pub store: Store,
     pub task_id: String,
     pub source: Source,

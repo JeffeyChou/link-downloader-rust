@@ -92,6 +92,9 @@ class Client:
     def submit(self, operation: str, parameters: dict, request_key: str | None = None):
         return self.call("job.submit", operation=operation, input=parameters, request_key=request_key)
 
+    def events(self, after: int = 0, limit: int = 100):
+        return self.call("events", after=after, limit=limit)
+
     def job(self, job_id: str):
         return self.call("job.get", id=job_id)
 

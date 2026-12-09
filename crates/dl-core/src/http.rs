@@ -1,16 +1,56 @@
 use crate::model::{Fault, Probe, Source};
-use reqwest::{Client, RequestBuilder, StatusCode, header};
+use reqwest::{RequestBuilder, StatusCode, header};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
-pub(crate) fn client() -> Result<Client, Fault> {
-    Client::builder()
+#[derive(Clone)]
+pub(crate) struct Client {
+    open: reqwest::Client,
+    scoped: reqwest::Client,
+}
+fn build_client(scoped: bool) -> Result<reqwest::Client, Fault> {
+    reqwest::Client::builder()
         .user_agent("downloader-cli-rust/0.1")
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(30))
-        .redirect(reqwest::redirect::Policy::limited(8))
-        .build()
-        .map_err(|e| Fault::network("http_client", e))
+        // Signed input URLs must not become automatic Referer headers.
+        .referer(false)
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if attempt.previous().len() >= 8 { return attempt.error("Redirect limit exceeded"); }
+            let target = attempt.url();
+            if !matches!(target.scheme(),"http"|"https") || !target.username().is_empty() || target.password().is_some() {
+                return attempt.error("Unsafe redirect target");
+            }
+            if target.scheme()=="http" && attempt.previous().last().is_some_and(|u|u.scheme()=="https") {
+                return attempt.error("HTTPS downgrade refused");
+            }
+            if scoped && attempt.previous().first().is_some_and(|u|u.origin()!=target.origin()) {
+                return attempt.error("Caller headers cannot cross an origin boundary; resolve the destination explicitly");
+            }
+            attempt.follow()
+        }))
+        .build().map_err(|e|Fault::network("http_client",e))
+}
+pub(crate) fn client() -> Result<Client, Fault> {
+    Ok(Client {
+        open: build_client(false)?,
+        scoped: build_client(true)?,
+    })
+}
+pub(crate) fn public_header(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "user-agent"
+            | "accept"
+            | "accept-language"
+            | "sec-fetch-mode"
+            | "sec-fetch-site"
+            | "sec-fetch-dest"
+            | "sec-fetch-user"
+            | "cache-control"
+            | "pragma"
+            | "dnt"
+    )
 }
 pub(crate) fn request(client: &Client, source: &Source) -> Result<RequestBuilder, Fault> {
     if source.url.chars().any(char::is_control) {
@@ -33,11 +73,26 @@ pub(crate) fn request(client: &Client, source: &Source) -> Result<RequestBuilder
             "Only HTTP(S) URLs without embedded credentials are accepted",
         ));
     }
+    let client = if source.headers.keys().any(|k| !public_header(k)) {
+        &client.scoped
+    } else {
+        &client.open
+    };
     let mut builder = client.get(url);
     for (k, v) in &source.headers {
         if matches!(
             k.to_ascii_lowercase().as_str(),
-            "host" | "content-length" | "range" | "if-range" | "accept-encoding"
+            "host"
+                | "content-length"
+                | "range"
+                | "if-range"
+                | "accept-encoding"
+                | "connection"
+                | "proxy-connection"
+                | "transfer-encoding"
+                | "te"
+                | "trailer"
+                | "upgrade"
         ) {
             return Err(Fault::new(
                 "INVALID_HEADER",
@@ -45,7 +100,12 @@ pub(crate) fn request(client: &Client, source: &Source) -> Result<RequestBuilder
                 "Host/framing/range/encoding headers are controlled by the transfer engine",
             ));
         }
-        builder = builder.header(k, v);
+        let name = header::HeaderName::from_bytes(k.as_bytes())
+            .map_err(|_| Fault::new("INVALID_HEADER", "probe", "Invalid HTTP header name"))?;
+        let mut value = header::HeaderValue::from_str(v)
+            .map_err(|_| Fault::new("INVALID_HEADER", "probe", "Invalid HTTP header value"))?;
+        value.set_sensitive(!public_header(k));
+        builder = builder.header(name, value);
     }
     Ok(builder.header(header::ACCEPT_ENCODING, "identity"))
 }

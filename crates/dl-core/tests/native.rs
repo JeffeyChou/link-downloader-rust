@@ -422,3 +422,6 @@ async fn verified_source_replacement_preserves_checkpoints() {
 mod job_cases {
     include!("job_cases.rs.inc");
 }
+mod redirect_cases {
+    include!("redirect_cases.rs.inc");
+}

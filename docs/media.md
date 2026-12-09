@@ -74,3 +74,9 @@ process. Cookie, Authorization, Referer and other caller headers produce the
 explicit blocked error `EXTRACTOR_HEADER_SCOPE` instead of being forwarded globally.
 Use an external/scoped resolver and register its direct HTTP sources. Domain-scoped
 account integration is not yet implemented; old account stores are never imported.
+
+Native HTTP requests with authentication or other non-public headers refuse
+cross-origin redirects (`REDIRECT_REJECTED`); re-resolve the destination rather
+than blindly copying credentials to it. HLS child URLs on another origin retain
+only public request metadata, dropping custom API keys as well as Cookie and
+Authorization. Hop-by-hop/framing headers are owned by the transport, not sources.

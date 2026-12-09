@@ -237,8 +237,13 @@ impl Fault {
     }
     pub fn network(stage: &str, e: reqwest::Error) -> Self {
         use std::error::Error;
+        let code = if e.is_redirect() {
+            "REDIRECT_REJECTED"
+        } else {
+            "NETWORK_ERROR"
+        };
         let e = e.without_url();
-        let mut fault = Self::new("NETWORK_ERROR", stage, "HTTP request failed").cause(&e);
+        let mut fault = Self::new(code, stage, "HTTP request failed").cause(&e);
         let mut cause = e.source();
         for _ in 0..5 {
             let Some(error) = cause else { break };
@@ -272,6 +277,7 @@ impl Fault {
                 | "NO_SUITABLE_VARIANT"
                 | "EXTRACTOR_HEADER_SCOPE"
                 | "SOURCE_UNVERIFIABLE"
+                | "REDIRECT_REJECTED"
                 | "QUEUE_FULL"
                 | "IDEMPOTENCY_CONFLICT"
         )

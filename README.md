@@ -20,7 +20,8 @@ adapter resolves metadata/collections; Rust downloads HTTP media tracks and
 ffmpeg stream-copies split video/audio. See [media boundaries](docs/media.md).
 The [image-preview TUI](docs/tui.md) supports explicit collection selection and
 shared batch budgets. The [public API/SDK/workspace](docs/api.md) supports custom
-external tools. Finite unencrypted HLS (TS and fMP4) uses native fragment tasks.
+external tools. Optional [durable jobs and an explicit worker](docs/jobs.md), plus
+cursor-based task/job events, reuse the same state. Finite unencrypted HLS (TS and fMP4) uses native fragment tasks.
 DASH, additional providers and Gopeed are still in progress.
 
 See [implementation and API](docs/rust-core.md). Runtime `capabilities` must report

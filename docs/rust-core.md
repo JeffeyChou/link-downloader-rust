@@ -85,7 +85,7 @@ printf '%s' '{"url":"https://example.org/file.zip","output":"./downloads"}' \
 }
 ```
 
-URL/认证头只存在私有 SQLite 中，不包含在公共 probe/task 结果里。Header 中的 Host、Range、If-Range、Content-Length、Accept-Encoding 由传输层控制，不允许外部覆盖。网络错误去除请求 URL，日志不要额外打印完整输入。
+URL/认证头只存在私有 SQLite 中，不包含在公共 probe/task 结果里。Header 中的 Host、Range、If-Range、Content-Length、Accept-Encoding 由传输层控制，不允许外部覆盖。网络错误去除请求 URL，日志不要额外打印完整输入。默认不自动生成 Referer，避免签名 URL 经重定向泄露。带 Cookie、Authorization、Referer 或自定义非公共 header 的来源只允许同 origin 重定向；跨 origin 返回 REDIRECT_REJECTED，不把凭据复制给新主机。公共请求仍可跨 origin 重定向，但拒绝 HTTPS 降级和目标 URL 内嵌账号。
 
 Rust library 直接公开 `Engine::download/probe/download_probe/resume/task/tasks`，与 CLI 使用同一实现。这里只是可调用的工具接口，没有所谓“内置 agent 组合”。其它语言可使用 JSON 接口；已提供 Python 薄 SDK 和独立工作区生成，不复制业务实现。
 
@@ -102,7 +102,7 @@ Rust library 直接公开 `Engine::download/probe/download_probe/resume/task/tas
 - Ctrl+C 或 Unix SIGTERM 会取消并等待分段保存检查点。新进程可用 task ID 恢复。硬崩溃后数据库里的 downloading 是快照，不代表当前仍有后台进程。
 - 成品使用同目录暂存文件 + 不覆盖已有目标的 hard-link 发布。文件系统需要支持本地 hard link；失败保留暂存与状态，不退回不安全覆盖。
 - 本地流式计算 SHA-256，记录在 artifact 中；它用于后续本地变更检查，**不等于源站提供的真实性/完整性校验**。
-- 文件已完成后重复 resume 会检查产物 hash，不重复网络下载。重复调用 download(url) 是新任务；若同名文件存在会阻止覆盖。目前还没有通用请求幂等键。
+- 文件已完成后重复 resume 会检查产物 hash，不重复网络下载。重复调用 download(url) 是新任务；若同名文件存在会阻止覆盖。直接 download 没有请求幂等键；显式 job.submit 支持 request_key 去重（见 jobs.md）。
 
 预算限制的是本次文件的内容大小，不是包括 TLS、元数据和重试在内的总网络流量。未知长度流在写盘前检查每个网络块，超限块不写入；网络栈可能已收取这部分字节。媒体输入轨道共享一个预算，显式批次共享整批实际字节预算。ffmpeg 输出目前是完成后检查预算，因此中间磁盘占用可能更大；输出目标压缩体积策略尚未实现。
 
@@ -124,7 +124,7 @@ SQLite 是 Rust 核心唯一业务状态库，不再同时维护 Go/Python 两�
 2. 已接入 Rust 图片 TUI、核心预览缓存、显式批量选择与总预算；原生终端图片协议和缓存回收待补。
 3. 逐个移植常用站点、图文、B站列表、网盘、Telegram、BT 适配器；不直接调用旧 CLI。
 4. 以公开协议实现 Gopeed 薄扩展，复用 GUI 勾选，不嵌入旧 Go 业务核心。
-5. API 文档、生成式参数 schema、SDK 示例和工作区生成已接入（见 `api.md`）；可选持久队列和显式 worker 已接入（见 `jobs.md`）；事件流和 HTTP 服务待补。
+5. API 文档、生成式参数 schema、SDK 示例和工作区生成已接入（见 `api.md`）；可选持久队列和显式 worker 已接入（见 `jobs.md`）；可分页的持久事件日志已接入，推送事件流和 HTTP 服务待补。
 6. 性能/断电/Windows/Linux 验证、源站校验、跨平台打包和许可审查。
 
 ## 验证

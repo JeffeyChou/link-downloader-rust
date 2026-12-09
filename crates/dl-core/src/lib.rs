@@ -30,7 +30,7 @@ use tokio_util::sync::CancellationToken;
 
 pub struct Engine {
     store: store::Store,
-    client: reqwest::Client,
+    client: http::Client,
     tools: media::Tools,
 }
 impl Engine {

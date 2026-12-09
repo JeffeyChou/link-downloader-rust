@@ -60,12 +60,7 @@ fn child_source(parent: &Source, uri: &str, name: String) -> Result<Source, Faul
     }
     let mut headers = parent.headers.clone();
     if base.origin() != url.origin() {
-        headers.retain(|k, _| {
-            !matches!(
-                k.to_ascii_lowercase().as_str(),
-                "authorization" | "cookie" | "proxy-authorization"
-            )
-        });
+        headers.retain(|k, _| http::public_header(k));
     }
     Ok(Source {
         url: url.into(),
@@ -308,6 +303,7 @@ mod tests {
     fn source() -> Source {
         let mut s = Source::url("https://example.org/v/list.m3u8".into());
         s.headers.insert("Authorization".into(), "secret".into());
+        s.headers.insert("X-Api-Key".into(), "custom-secret".into());
         s
     }
     #[test]

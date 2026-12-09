@@ -80,3 +80,13 @@ async fn event_cursors_are_durable_redacted_and_ordered(){
  let reopened=Engine::open(dir.path().join("state")).unwrap();assert_eq!(reopened.events(0,100).unwrap().cursor,cursor);
  assert_eq!(engine.events(0,1001).unwrap_err().code,"INVALID_ARGUMENT");
 }
+
+#[test]
+fn a_journal_failure_rolls_back_the_state_change(){
+ let dir=TempDir::new().unwrap();let home=dir.path().join("state");let engine=Engine::open(&home).unwrap();let conn=rusqlite::Connection::open(home.join("state.sqlite3")).unwrap();
+ conn.execute_batch("CREATE TRIGGER reject_event BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'test journal failure'); END;").unwrap();
+ assert!(engine.submit_job("download",json!({"url":"https://example.org/file"}),Some("retry-key")).is_err());
+ assert!(engine.jobs(100).unwrap().is_empty());assert!(engine.events(0,100).unwrap().events.is_empty());
+ conn.execute_batch("DROP TRIGGER reject_event;").unwrap();
+ let job=engine.submit_job("download",json!({"url":"https://example.org/file"}),Some("retry-key")).unwrap();assert_eq!(engine.events(0,100).unwrap().events[0].id,job.id);
+}
