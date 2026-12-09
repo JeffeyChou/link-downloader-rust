@@ -21,11 +21,11 @@ use tokio_util::sync::CancellationToken;
 struct Cli {
     #[arg(long, env = "DL_HOME", global = true)]
     data: Option<PathBuf>,
-    /// All output is JSON in this foundation milestone.
+    /// Explicit commands return JSON; no command opens the interactive workbench.
     #[arg(long, global = true)]
     json: bool,
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 #[derive(Subcommand)]
 enum Command {
@@ -39,7 +39,7 @@ enum Command {
         url: String,
     },
     Tui {
-        #[arg(required_unless_present = "probe", conflicts_with = "probe")]
+        #[arg(conflicts_with = "probe")]
         url: Option<String>,
         #[arg(long)]
         probe: Option<String>,
@@ -287,7 +287,12 @@ async fn main() {
     std::process::exit(code);
 }
 async fn run(cli: Cli, cancel: CancellationToken) -> Result<Value, Fault> {
-    match cli.command {
+    let Some(command) = cli.command else {
+        let engine = Engine::open(cli.data.unwrap_or_else(default_home))?;
+        let options = engine.ui_options()?.unwrap_or_default();
+        return tui::run(engine, None, None, options, cancel).await;
+    };
+    match command {
         Command::Capabilities => return Ok(dl_core::capabilities()),
         Command::Api {
             command: Api::Describe,
@@ -295,7 +300,7 @@ async fn run(cli: Cli, cancel: CancellationToken) -> Result<Value, Fault> {
         _ => {}
     }
     let engine = Engine::open(cli.data.unwrap_or_else(default_home))?;
-    match cli.command {
+    match command {
         Command::Download { url, options } => Ok(json!(
             engine
                 .download(Source::url(url), options.into(), cancel)

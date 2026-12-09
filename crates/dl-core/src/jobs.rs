@@ -268,10 +268,37 @@ impl Engine {
             api::call(self, &job.operation, job.input, cancel).await
         }
     }
-    /// A worker must be started explicitly. Shutdown pauses active work; startup
-    /// marks abandoned running jobs interrupted rather than silently replaying them.
-    pub async fn run_worker(&self, once: bool, cancel: CancellationToken) -> Result<Value, Fault> {
+    /// Execute only this explicitly selected durable job, never another queued
+    /// job. Shares the worker lease and execution path with the standalone worker.
+    pub async fn run_job(&self, id: &str, cancel: CancellationToken) -> Result<Job, Fault> {
         let _lease = self.store.worker_lock()?;
+        self.interrupt_abandoned_jobs()?;
+        if cancel.is_cancelled() {
+            return Err(Fault::cancelled());
+        }
+        let job = self.store.job(id)?;
+        if job.status == JobStatus::Completed {
+            return self.job(id);
+        }
+        self.store.update_job(id, |job| {
+            if job.status != JobStatus::Queued {
+                return Err(api::input_error("Job is not queued; retry it explicitly"));
+            }
+            job.status = JobStatus::Running;
+            job.attempts += 1;
+            Ok(())
+        })?;
+        self.run_claimed_job(&job, cancel).await?;
+        self.job(id)
+    }
+    /// Explicit crash recovery only. Taking worker.lock proves no live worker
+    /// owns the running snapshots; no queued task is executed by this operation.
+    pub fn recover_jobs(&self) -> Result<(), Fault> {
+        let _lease = self.store.worker_lock()?;
+        self.interrupt_abandoned_jobs()
+    }
+    fn interrupt_abandoned_jobs(&self) -> Result<(), Fault> {
+        // Caller owns worker.lock, so no live worker can own these snapshots.
         for job in self.store.jobs(Some("running"), 1000, true)? {
             self.store.update_job(&job.id, |job| {
                 if job.status == JobStatus::Running {
@@ -280,6 +307,61 @@ impl Engine {
                 Ok(())
             })?;
         }
+        Ok(())
+    }
+    async fn run_claimed_job(
+        &self,
+        job: &SavedJob,
+        cancel: CancellationToken,
+    ) -> Result<(), Fault> {
+        let token = cancel.child_token();
+        let execution = self.execute_job(&job.id, token.clone());
+        tokio::pin!(execution);
+        let result = loop {
+            tokio::select! {
+             result=&mut execution=>break result,
+             _=tokio::time::sleep(std::time::Duration::from_millis(100))=>{
+              match self.store.job(&job.id){Ok(snapshot)=>{if snapshot.cancel_requested{token.cancel();}},Err(error)=>{token.cancel();let _=execution.await;return Err(error);}}
+             }
+            }
+        };
+        self.store.update_job(&job.id, |job| {
+            match result {
+                Ok(data) => {
+                    job.status = JobStatus::Completed;
+                    if job.operation != "batch.execute" {
+                        job.task_id = data.get("id").and_then(Value::as_str).map(str::to_owned);
+                    } else {
+                        job.task_id = None;
+                    }
+                    job.result =
+                        Some(json!({"schema_version":"1", "status":"completed", "data":data}));
+                }
+                Err(error) => {
+                    job.status = if error.code == "CANCELLED" {
+                        JobStatus::Paused
+                    } else if error.blocked() {
+                        JobStatus::Blocked
+                    } else {
+                        JobStatus::Failed
+                    };
+                    if error.task_id.is_some() {
+                        job.task_id = error.task_id.clone();
+                    }
+                    let status = if error.blocked() { "blocked" } else { "failed" };
+                    job.result =
+                        Some(json!({"schema_version":"1", "status":status, "error":error}));
+                }
+            }
+            Ok(())
+        })?;
+        Ok(())
+    }
+    /// A worker must be started explicitly. Shutdown pauses active work; startup
+    /// marks abandoned running jobs interrupted rather than silently replaying them.
+    pub async fn run_worker(&self, once: bool, cancel: CancellationToken) -> Result<Value, Fault> {
+        let _lease = self.store.worker_lock()?;
+        self.interrupt_abandoned_jobs()?;
         let mut processed = 0u64;
         let mut last = None;
         loop {
@@ -305,47 +387,7 @@ impl Engine {
             if !claimed {
                 continue;
             }
-            let token = cancel.child_token();
-            let execution = self.execute_job(&job.id, token.clone());
-            tokio::pin!(execution);
-            let result = loop {
-                tokio::select! {
-                 result=&mut execution=>break result,
-                 _=tokio::time::sleep(std::time::Duration::from_millis(100))=>{
-                  match self.store.job(&job.id){Ok(snapshot)=>{if snapshot.cancel_requested{token.cancel();}},Err(error)=>{token.cancel();let _=execution.await;return Err(error);}}
-                 }
-                }
-            };
-            self.store.update_job(&job.id, |job| {
-                match result {
-                    Ok(data) => {
-                        job.status = JobStatus::Completed;
-                        if job.operation != "batch.execute" {
-                            job.task_id = data.get("id").and_then(Value::as_str).map(str::to_owned);
-                        } else {
-                            job.task_id = None;
-                        }
-                        job.result =
-                            Some(json!({"schema_version":"1", "status":"completed", "data":data}));
-                    }
-                    Err(error) => {
-                        job.status = if error.code == "CANCELLED" {
-                            JobStatus::Paused
-                        } else if error.blocked() {
-                            JobStatus::Blocked
-                        } else {
-                            JobStatus::Failed
-                        };
-                        if error.task_id.is_some() {
-                            job.task_id = error.task_id.clone();
-                        }
-                        let status = if error.blocked() { "blocked" } else { "failed" };
-                        job.result =
-                            Some(json!({"schema_version":"1", "status":status, "error":error}));
-                    }
-                }
-                Ok(())
-            })?;
+            self.run_claimed_job(&job, cancel.child_token()).await?;
             processed += 1;
             last = Some(self.job(&job.id)?);
             if once {

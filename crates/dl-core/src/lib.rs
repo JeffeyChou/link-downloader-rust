@@ -11,10 +11,12 @@ pub mod media;
 mod media_task;
 pub mod model;
 pub mod planning;
+mod preferences;
 pub mod preview;
 mod process;
 pub mod progress;
 mod refresh;
+mod safety;
 pub mod sites;
 mod store;
 mod transfer;
@@ -557,6 +559,8 @@ pub fn capabilities() -> serde_json::Value {
      "site_verification":{"date":"2026-12-09","scope":"sample_only","results":"docs/native-site-results.json"},
      "accounts":{"storage":"private_sqlite","scope":"provider_domains","login":"external_browser_then_explicit_cookie_import","embedded_qr":false,"status_validates_remote_login":false},
      "agent":false,"default_max_bytes":model::DEFAULT_BUDGET,
+     "workbench":{"backend":"ratatui","persistent_input":true,"pages":["download","queue","history","accounts","settings","help"],"max_local_pending":64,"auto_start_saved_jobs":false,"settings_storage":"private_sqlite","docs":"docs/tui.md"},
+     "formal_checks":{"scope":["finite_tui_control","u64_transfer_guards"],"whole_program_proof":false,"docs":"docs/formal-checks.md"},
      "preview":{"formats":["png","jpeg","gif","webp"],"max_encoded_bytes":8388608,"max_dimension":8192,"tui":"ANSI half-block / plain-character fallback"},
      "docs":["docs/rust-core.md"]
     })

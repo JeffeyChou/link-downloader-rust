@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 pub fn describe() -> Value {
-    json!({
+    let mut description = json!({
      "schema_version":"1","transport":"dl api call OPERATION --input FILE or stdin (-)",
      "operations":{
       "download":{"required":["url OR source"],"optional":["output","max_bytes","connections","allow_unknown","quality","variant"],"effect":"resolve, select, transfer, optional merge, verify and publish"},
@@ -48,7 +48,18 @@ pub fn describe() -> Value {
      "schemas":{"source":schemars::schema_for!(Source),"options":schemars::schema_for!(crate::model::Options),"session_cookie":schemars::schema_for!(crate::sites::session::SessionCookie),"site":{"type":"string","enum":["douyin","xiaohongshu","wechat"]}},
      "accounts":{"cookie_count":{"minimum":1,"maximum":200},"remote_login_validated":false,"docs":"docs/sites.md"},
      "not_an_agent":true
-    })
+    });
+    let additional = json!({
+    "settings.get":{"effect":"read explicitly saved TUI defaults, not task/job options"},
+    "settings.set":{"options_schema":"options","effect":"save validated TUI defaults with absolute output; never alter plans/jobs"},
+    "job.run":{"required":["id"],"effect":"explicitly run only this queued job under the shared worker lease"},
+    "jobs.recover":{"effect":"mark abandoned running jobs interrupted after acquiring worker lease; never execute jobs"}
+    });
+    description["operations"]
+        .as_object_mut()
+        .expect("operations object")
+        .extend(additional.as_object().expect("operations object").clone());
+    description
 }
 pub(crate) fn source_from(object: &mut serde_json::Map<String, Value>) -> Result<Source, Fault> {
     let url = object.remove("url");
@@ -88,6 +99,15 @@ pub async fn call(
         .cloned()
         .ok_or_else(|| input_error("Input must be an object"))?;
     match operation {
+        "settings.get" => {
+            empty(object)?;
+            Ok(json!({"options":engine.ui_options()?}))
+        }
+        "settings.set" => {
+            let options = serde_json::from_value(Value::Object(object))
+                .map_err(|_| input_error("Invalid TUI settings"))?;
+            Ok(json!({"options":engine.save_ui_options(options)?}))
+        }
         "account.login" | "account.status" | "account.import" | "account.clear" => {
             let site = object
                 .remove("site")
@@ -136,6 +156,18 @@ pub async fn call(
                 input,
                 key.as_deref()
             )?))
+        }
+        "job.run" => {
+            let id = id_from(&mut object)?;
+            empty(object)?;
+            // Jobs cannot contain job.run; boxing breaks the static dispatch
+            // type cycle, not an unbounded runtime recursion.
+            Ok(json!(Box::pin(engine.run_job(&id, cancel)).await?))
+        }
+        "jobs.recover" => {
+            empty(object)?;
+            engine.recover_jobs()?;
+            Ok(json!({"status":"recovered","execution_started":false}))
         }
         "job.get" | "job.cancel" | "job.retry" => {
             let id = id_from(&mut object)?;

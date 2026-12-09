@@ -30,7 +30,7 @@ impl Transfer {
         for segment in segments {
             if segment
                 .end
-                .is_some_and(|end| segment.start + segment.done == end)
+                .is_some_and(|end| segment.start.checked_add(segment.done) == Some(end))
             {
                 continue;
             }
@@ -113,7 +113,17 @@ impl Transfer {
         if self.cancel.is_cancelled() {
             return Err(Fault::cancelled());
         }
-        let start = segment.start + segment.done;
+        let start = segment
+            .start
+            .checked_add(segment.done)
+            .ok_or_else(|| Fault::new("STATE_ERROR", "transfer", "Segment offset overflow"))?;
+        if segment.end.is_some_and(|end| start > end) {
+            return Err(Fault::new(
+                "STATE_ERROR",
+                "transfer",
+                "Segment exceeds its end",
+            ));
+        }
         if segment.end.is_some_and(|end| start == end) {
             return Ok(());
         }
@@ -141,12 +151,15 @@ impl Transfer {
         // Accept its full response only before writing any bytes of the one
         // whole-file segment. Never append a 200 to a resumed or partial range.
         // Validator, length and final byte-count checks below still apply.
-        let fresh_full = response.status() == StatusCode::OK
-            && segment.index == 0
-            && segment.start == 0
-            && segment.done == 0
-            && self.probe.size.is_some()
-            && segment.end == self.probe.size;
+        let fresh_full = crate::safety::fresh_whole_allowed(
+            response.status() == StatusCode::OK,
+            segment.index == 0,
+            segment.start,
+            segment.done,
+            segment.end.unwrap_or(0),
+            self.probe.size.unwrap_or(0),
+            segment.end.is_some() && self.probe.size.is_some(),
+        );
         if self.probe.range && !fresh_full {
             if response.status() != StatusCode::PARTIAL_CONTENT {
                 return Err(if response.status() == StatusCode::OK {
@@ -212,20 +225,33 @@ impl Transfer {
             let chunk = tokio::select! {biased; _=self.cancel.cancelled()=>return Err(Fault::cancelled()), next=body.next()=>next};
             let Some(chunk) = chunk else { break };
             let chunk = chunk.map_err(|e| Fault::network("transfer", e))?;
-            let new_position = segment.start + segment.done + chunk.len() as u64;
-            if new_position > self.max_bytes {
-                return Err(Fault::new(
-                    "BUDGET_EXCEEDED",
-                    "transfer",
-                    "Byte budget exceeded; extra payload was not written",
-                ));
-            }
-            if segment.end.is_some_and(|end| new_position > end) {
-                return Err(Fault::new(
-                    "INVALID_RANGE",
-                    "transfer",
-                    "Response exceeded its declared segment",
-                ));
+            // Generated from the same restricted expression checked by Z3 over
+            // every u64 input. Reject before disk I/O, including integer overflow.
+            if !crate::safety::chunk_allowed(
+                segment.start,
+                segment.done,
+                chunk.len() as u64,
+                self.max_bytes,
+                segment.end.unwrap_or(0),
+                segment.end.is_some(),
+            ) {
+                let position = segment
+                    .start
+                    .checked_add(segment.done)
+                    .and_then(|n| n.checked_add(chunk.len() as u64));
+                return Err(if position.is_none_or(|n| n > self.max_bytes) {
+                    Fault::new(
+                        "BUDGET_EXCEEDED",
+                        "transfer",
+                        "Byte budget exceeded; extra payload was not written",
+                    )
+                } else {
+                    Fault::new(
+                        "INVALID_RANGE",
+                        "transfer",
+                        "Response exceeded its declared segment",
+                    )
+                });
             }
             file.write_all(&chunk)
                 .await

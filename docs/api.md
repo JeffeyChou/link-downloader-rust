@@ -32,6 +32,9 @@ Dedicated site routes and account boundaries are documented in [sites.md](sites.
 | batch.plan | ids[] + options | Explicit nonempty selection under shared budget |
 | batch.get / batch.execute | id (batch) | Inspect / execute or resume the same selection |
 | doctor | empty object | OS/architecture and optional executable availability |
+| settings.get / settings.set | empty object / options | Read/save private TUI defaults, never alter existing plans/jobs |
+| job.run | id (job) | Explicitly attempt only this queued job under the worker lease |
+| jobs.recover | empty object | Mark abandoned running snapshots interrupted under the worker lease; no execution |
 | workspace.init | path | Create a new directory containing SDK, docs and examples |
 
 Options: `output` (directory), `max_bytes` (default 1 GiB), `connections` (1..32),
@@ -42,6 +45,9 @@ A successful envelope has `schema_version`, `status` and `data`. A business erro
 has `status:failed|blocked` and `error` with `code`, `stage`, `message`, redacted
 `cause_chain`, attempted components, recoverable `task_id`/`probe_id`/`batch_id` and docs.
 Exit codes: 0 success, 3 blocked, 1 failed, 130 cancelled. CLI syntax errors use 2.
+Without a subcommand `dl` opens the persistent TUI and requires a terminal;
+noninteractive callers should always specify their operation. `job.run` reports a
+job snapshot: inspect its status/result, not just the process exit code.
 
 `NEEDS_EXTRACTOR` / `DEPENDENCY_MISSING`: inspect doctor, configure a trusted
 executable, or resolve a direct HTTP source externally. The tool never installs it.

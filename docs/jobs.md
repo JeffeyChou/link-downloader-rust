@@ -15,7 +15,10 @@ printf '%s' '{"url":"https://example.org/file.zip","output":"./downloads"}' \
 ```
 
 API operations: `job.submit {operation,input,request_key?}`, `job.get {id}`,
-`jobs {limit?}`, `job.cancel {id}`, `job.retry {id}`. Enqueueable operations are
+`jobs {limit?}`, `job.cancel {id}`, `job.retry {id}`, `job.run {id}`,
+`jobs.recover {}`. `job.run` attempts only the selected queued job under the same
+worker lease; it never consumes an unrelated pending job. `jobs.recover` obtains
+that lease and marks stale running snapshots interrupted, without execution. Enqueueable operations are
 `download`, `download_probe`, `execute`, `resume`, `batch.execute`. The Python SDK
 adds submit/job/cancel_job/retry_job; its generic call remains available.
 
@@ -34,7 +37,8 @@ adds submit/job/cancel_job/retry_job; its generic call remains available.
   IDEMPOTENCY_CONFLICT; submitting/retrying a completed job does not run it again.
 - Cancelling queued jobs performs no network work. Active cancellation is requested
   and checkpointed; completed work can win a race with the cancellation request.
-- On restart, abandoned running jobs become interrupted, not automatically replayed.
+- On worker restart or explicit recovery, abandoned running jobs become interrupted,
+  not automatically replayed. Merely opening the TUI does not start or recover jobs.
   Explicit retry retains plan/task bindings, selection and budgets. Failed jobs do
   not spin. If another direct CLI owns the transfer lease, the job can become BUSY
   and needs explicit retry after that operation finishes.
@@ -43,5 +47,10 @@ adds submit/job/cancel_job/retry_job; its generic call remains available.
 - `job.get` is a historical snapshot. Use task resume to verify an already-completed
   artifact again. There is no automatic deletion of job results, sources or files.
 
-This is CLI/library queue support. It does not claim an HTTP service, Gopeed
+The persistent TUI submits confirmed batches and uses `job.run` for its own approved
+queue. Closing cancels its active work and preserves queued jobs. Reopening does
+not execute saved jobs; select/confirm recovery. A separately started worker can
+still consume queued work independently of the TUI.
+
+This is CLI/library/TUI queue support. It does not claim an HTTP service, Gopeed
 integration, hard-crash descendant cleanup or real Windows qualification.

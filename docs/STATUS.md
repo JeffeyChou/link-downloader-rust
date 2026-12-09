@@ -241,3 +241,59 @@ run. No remote CI, Linux/Windows qualification or publication was performed.
 Live Photo, Douyin image/music samples, private/paid/encrypted/live content,
 generic extractor collection loops, automatic embedded QR login, Gopeed and the
 other protocol providers remain outside this completed sample-level milestone.
+
+
+## Persistent workbench and formal safety gates (2026-12-09)
+
+The first terminal-productization stage now has a persistent link/command input,
+source/preview cards, a selectively executed durable queue, task/artifact history,
+scoped account instructions/import/confirmed clear, saved settings and explicit
+cancel/resume/refresh entry points. Plain `dl` opens the workbench; CLI/API/SDK
+remain available. It is deterministic, not a model or natural-language agent.
+
+Confirmed batches reuse core jobs, worker/writer leases and frozen bindings.
+`job.run` executes only the selected job; opening/reopening the UI does not start
+old queued work. `jobs.recover` is explicit and requires the worker lease. UI
+shutdown checkpoints its active work and preserves pending jobs. Exit JSON says
+`closed`, with the last completed result and remaining queue IDs, rather than
+claiming that a multi-job session fully completed. Preferences live in the same
+private SQLite; they do not alter existing jobs or ordinary CLI/API defaults.
+
+Formal checks are now a project rule, not a synonym for regression coverage:
+
+- The production Rust control reducer has private state fields and is explored
+  to closure: **2,270 reachable states,
+  43,130 transitions and 14 checked properties**,
+  with no trace-depth bound and the actual 64-pending-job capacity.
+- Navigating away invalidates both ready and in-flight confirmations. A late plan
+  result cannot resurrect a hidden action; this is part of the model and the
+  real terminal integration checks.
+- Z3 5.4.1 - 64 bit discharged six all-u64 obligations for
+  overflow-safe content/range guards and safe fresh whole-file HTTP 200 handling.
+  Removing overflow or retained-byte protection produced counterexamples.
+- Production guards and SMT formulas are generated from one restricted expression
+  source. The gate rejects generated-code drift, solver unknown/timeouts and
+  malformed checker results. The report records source hashes.
+
+The model does not prove UI/ID wiring, SQLite/OS crash behavior, complete batch
+accounting, credential isolation, providers or decoder correctness. See
+[formal-checks.md](formal-checks.md) and `verification/last-report.json` for the
+trusted base, exact claims and remaining proof work. CI has an explicit solver
+provisioning/check job configured; no remote CI was run.
+
+Final local gates passed: formatting, strict all-target Clippy, 65 retained Rust
+regressions plus explicit real-ffmpeg integration, and 15 Python SDK/PTY/real-HLS
+integration checks against both debug and rebuilt release. The five PTY cases
+cover repeated link input, unrelated queued-job isolation, cross-page confirmation
+invalidation, close/restart/manual recovery, saved defaults, masked input and
+file-based scoped account operations. These validate wiring, not all behaviors.
+One intermediate PTY assertion mistook an old activity-log message for a current
+confirmation; it now waits for the actual dialog border/title. No flaky pass was
+accepted. Python diagnostics are clean on changed scripts; Rust LSP is unavailable,
+so Cargo is the compiler authority.
+
+Release SHA-256: `b94e85492b75a8b9b3ed26cb6ab8e372563e2bf91771a9f98f49383f22084b31`. The source launcher was checked with the local
+optional yt-dlp/ffmpeg executables. No accounts/downloads were moved, no hidden
+browser or worker was added, and nothing was pushed or published. Full visual
+polish, native terminal-image protocols, Windows/MSRV qualification, the remaining
+formal obligations and the broader provider backlog are not claimed complete.
