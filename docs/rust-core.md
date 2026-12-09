@@ -5,7 +5,7 @@
 这是独立的 Rust 仓库，从 downloader-cli 中提取自有 Rust 实现。旧 Go/Python 原型保留在原仓库，本仓库不包含、不调用它们。入口 `./dl` / `dl.cmd` 只执行 Rust 二进制。
 
 - 一个 Rust 核心负责来源、策略、任务、断点、错误和产物。
-- CLI、已接入的图片 TUI、未来 Gopeed 扩展和外部 agent 消费相同公开接口。
+- CLI、未来 Gopeed 扩展和外部 agent 消费相同公开接口。
 - 程序是 tool，不是 agent；没有模型调用、聊天、推理循环或自主安装工具。
 - `download(url)` 包含普通任务的完整业务流程。公开细粒度接口是给外部程序组合使用，不要求 agent 每次手工编排。
 - yt-dlp 已作为可选独立元数据解析程序接入，不导入旧 Python 模块。这个选择不等于“整个生态没有 Python”；使用该兼容路径仍涉及 yt-dlp 自身的运行时。
@@ -42,7 +42,7 @@ cargo build --locked -p dl-cli
 ./dl api describe
 ```
 
-非交互命令的成功/业务失败响应均为 JSON。`--json` 是兼容性标志，目前默认即 JSON；使用 `dl tui URL` 显式进入图片 TUI，见 [`tui.md`](tui.md)。CLI 参数语法错误由 clap 在 stderr 报告并退出 2；有效 API 请求的业务错误遵循下方错误结构。
+日常命令 `dl URL`、`dl get`、`dl resume`、`dl tasks`、`dl doctor` 默认输出人类可读文本（进度在 stderr，保存路径在 stdout），加 `--json` 则输出 JSON 信封；其余命令始终输出 JSON。CLI 参数语法错误由 clap 在 stderr 报告并退出 2；有效 API 请求的业务错误遵循下方错误结构。
 
 成功信封：`{schema_version:"1",status:"ok"|"completed",data:...}`。任务入队和元数据解析不是下载完成。
 
@@ -122,7 +122,7 @@ SQLite 是 Rust 核心唯一业务状态库，不再同时维护 Go/Python 两�
 ## 下一阶段（尚未实现）
 
 1. 已接入有限 HLS 和显式 HTTP 签名源刷新；DASH、加密/字节范围/直播 HLS、整份 HLS 列表刷新及压缩策略待补。
-2. 已接入 Rust 图片 TUI、核心预览缓存、显式批量选择与总预算；原生终端图片协议和缓存回收待补。
+2. 已接入核心预览缓存、显式批量选择与总预算；预览缓存回收待补。
 3. 逐个移植常用站点、图文、B站列表、网盘、Telegram、BT 适配器；不直接调用旧 CLI。
 4. 以公开协议实现 Gopeed 薄扩展，复用 GUI 勾选，不嵌入旧 Go 业务核心。
 5. API 文档、生成式参数 schema、SDK 示例和工作区生成已接入（见 `api.md`）；可选持久队列和显式 worker 已接入（见 `jobs.md`）；可分页的持久事件日志已接入，推送事件流和 HTTP 服务待补。

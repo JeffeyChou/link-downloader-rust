@@ -297,3 +297,38 @@ optional yt-dlp/ffmpeg executables. No accounts/downloads were moved, no hidden
 browser or worker was added, and nothing was pushed or published. Full visual
 polish, native terminal-image protocols, Windows/MSRV qualification, the remaining
 formal obligations and the broader provider backlog are not claimed complete.
+
+
+## Workbench removed; simpler everyday CLI (2026-12-09)
+
+The ratatui terminal workbench (`dl` with no arguments, `dl tui`) was removed at
+the user's request, together with its private preferences (`settings.get/set`),
+its finite control model and the five PTY tests. Core operations, jobs, worker,
+`job.run`, `jobs.recover`, previews, batches and the Python SDK are unchanged.
+Previously saved workbench preferences stay inert in existing state databases.
+
+The CLI is now oriented around one call: `dl URL` (or `dl get URL`) resolves,
+plans and executes through the public core steps, draws a progress line on an
+interactive stderr and prints `Saved: <path>`. Failures print the message, up to
+three causes and a concrete next step per error code (install yt-dlp,
+`--allow-unknown`, `--max-bytes 4G`, `-o`, `dl resume ID` …). `dl resume`,
+`dl tasks` (parent tasks only) and `dl doctor` are also human-readable. `--json`
+restores the exact previous envelope for these commands, and `--json get` still
+calls the one-step `download` operation. All other commands are hidden from the
+short help and always print JSON. `--max-bytes` accepts K/M/G/T suffixes, a
+scheme-less `www…` link gets `https://`, and download options given before a
+subcommand are refused instead of silently ignored.
+
+Root cause of "YouTube does not work": `yt-dlp` was not on PATH and the JSON
+error did not make that obvious. The `./dl` launcher (and `dl.cmd`) now exports
+this checkout's `.venv` yt-dlp when `DL_YTDLP` is unset and none is on PATH; the
+binary itself still never searches or installs tools.
+
+Verification: formal gate now covers the six all-u64 SMT obligations and two
+mutation controls only (rustc no longer required). 68 Rust tests, strict Clippy,
+formatting, and 10 Python SDK/media tests passed against debug and release
+(`DL_TEST_MEDIA=1` on release). Live release checks: YouTube "Me at the zoo"
+(balanced, 727 KiB), Big Buck Bunny `-q small` (48.9 MiB MKV), and Big Buck Bunny
+balanced interrupted by SIGINT at 23.8 MiB then `dl resume` to a 1920×1080
+video+audio MP4 (279.3 MiB, ffprobe-checked). PTY progress was checked with a
+pseudo-terminal capture, not a visual review. Windows `dl.cmd` changes are untested.

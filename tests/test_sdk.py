@@ -64,7 +64,7 @@ class SDKTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix", "POSIX SIGTERM qualification")
     def test_sigterm_is_graceful(self):
-        args = [self.client.binary, "get", self.slow_url(), "--data", str(self.directory / "state"), "-o", str(self.directory / "out")]
+        args = [self.client.binary, "--json", "get", self.slow_url(), "--data", str(self.directory / "state"), "-o", str(self.directory / "out")]
         with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:
             deadline = time.monotonic() + 3
             while time.monotonic() < deadline:

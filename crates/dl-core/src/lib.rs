@@ -11,7 +11,6 @@ pub mod media;
 mod media_task;
 pub mod model;
 pub mod planning;
-mod preferences;
 pub mod preview;
 mod process;
 pub mod progress;
@@ -92,7 +91,7 @@ impl Engine {
         let probe = self.inspect(&source, &cancel).await?;
         self.start(probe, source, options, cancel).await
     }
-    /// Consume a saved probe, e.g. one selected by a TUI or external script.
+    /// Consume a saved probe, e.g. one selected by an external script.
     pub async fn download_probe(
         &self,
         id: &str,
@@ -550,7 +549,7 @@ pub fn capabilities() -> serde_json::Value {
      "native":["http","https","parallel_ranges","sqlite_checkpoints","source_validators","sha256","structured_errors","finite_unencrypted_hls","explicit_verified_source_refresh","durable_jobs","explicit_worker","event_journal"],
      "external_processes_required":[],
      "optional":{"yt-dlp":"metadata, bounded collections and direct HTTP media tracks","ffmpeg":"stream-copy merge; no re-encoding"},
-     "not_yet_connected":["DASH, encrypted/byterange/live HLS","cloud drives","Telegram","BitTorrent","native Kitty/iTerm2/Sixel protocols","Gopeed extension"],
+     "not_yet_connected":["DASH, encrypted/byterange/live HLS","cloud drives","Telegram","BitTorrent","Gopeed extension"],
      "site_adapters":{
         "douyin":{"backend":"native","state":"experimental","media":["video","gallery","live_photo","music"],"anonymous_first":true,"download_verified":true,"verified_media":["video"],"verification_scope":"one work, anonymous mobile and anonymous-guest desktop formats"},
         "xiaohongshu":{"backend":"native","state":"experimental","media":["video","gallery","live_photo"],"full_share_parameters":true,"download_verified":true,"verified_media":["video","gallery"],"verification_scope":"one video, one image note, three of nine images in another note"},
@@ -559,9 +558,8 @@ pub fn capabilities() -> serde_json::Value {
      "site_verification":{"date":"2026-12-09","scope":"sample_only","results":"docs/native-site-results.json"},
      "accounts":{"storage":"private_sqlite","scope":"provider_domains","login":"external_browser_then_explicit_cookie_import","embedded_qr":false,"status_validates_remote_login":false},
      "agent":false,"default_max_bytes":model::DEFAULT_BUDGET,
-     "workbench":{"backend":"ratatui","persistent_input":true,"pages":["download","queue","history","accounts","settings","help"],"max_local_pending":64,"auto_start_saved_jobs":false,"settings_storage":"private_sqlite","docs":"docs/tui.md"},
-     "formal_checks":{"scope":["finite_tui_control","u64_transfer_guards"],"whole_program_proof":false,"docs":"docs/formal-checks.md"},
-     "preview":{"formats":["png","jpeg","gif","webp"],"max_encoded_bytes":8388608,"max_dimension":8192,"tui":"ANSI half-block / plain-character fallback"},
+     "formal_checks":{"scope":["u64_transfer_guards"],"whole_program_proof":false,"docs":"docs/formal-checks.md"},
+     "preview":{"formats":["png","jpeg","gif","webp"],"max_encoded_bytes":8388608,"max_dimension":8192},
      "docs":["docs/rust-core.md"]
     })
 }

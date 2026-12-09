@@ -47,7 +47,7 @@ jobs:
           python-version: '3.13'
       - name: Explicit CI verification-tool provisioning (not downloader runtime)
         run: sudo apt-get update && sudo apt-get install -y z3
-      - name: Exhaustive production control model and all-u64 SMT checks
+      - name: All-u64 SMT checks for transfer guards
         run: python verification/check.py
       - uses: actions/upload-artifact@v4
         with:

@@ -1,13 +1,6 @@
 {
   "status": "passed",
   "solver": "Z3 version 5.4.1 - 64 bit",
-  "control_model": {
-    "states": 2270,
-    "transitions": 43130,
-    "trace_depth_bound": null,
-    "queue_capacity": 64,
-    "properties": 14
-  },
   "smt_obligations": {
     "chunk_sound_all_u64": "unsat",
     "chunk_complete_all_u64": "unsat",
@@ -21,13 +14,10 @@
     "removed_retained_byte_check": "sat"
   },
   "sha256": {
-    "crates/dl-cli/src/tui/control.rs": "3a966aa53c26b472d1bf1ef56c4c1d58d4448a8e428153da61da6e8a4f58422f",
-    "crates/dl-cli/src/tui.rs": "a7582a0108806d4479452c4cd8835050a26c38cac5ee5b20653f797e53414ca7",
     "crates/dl-core/src/safety.rs": "a779838bd5224f22b77d66c790cfc3199146fbc7bbe94c0b2a64843cb1b29854",
     "crates/dl-core/src/transfer.rs": "de4d0aca40925a90341a945088bcbb0cdf18e9ddab8ce09d2608eb2e77a66bb5",
     "verification/predicates.py": "d7818a80506ec61d18993215380ac32da9080fc1011078ab6f42469d77cf5b5f",
-    "verification/check.py": "6c0581ea25ed84a3d42318bd63c03ad0c25df7bc946b373d96e09e40033902c9",
-    "verification/control_check.rs": "a5e391e0bc04ef87b24d83266d61aea9d1bfdbde1660d6afc76ddc208f2fdfe8"
+    "verification/check.py": "6e0471ce70334f8add77f4b2d323f75d78bb549d1dafc52cb8fede2666d6b533"
   },
-  "scope": "Production finite control reducer and generated transfer arithmetic/whole-200 guards. Not a proof of the complete downloader, UI wiring, DB/filesystem/network, providers, or decoder correctness."
+  "scope": "Generated transfer arithmetic/whole-200 guards. Not a proof of the complete downloader, DB/filesystem/network, providers, or decoder correctness."
 }

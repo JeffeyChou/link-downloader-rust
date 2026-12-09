@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Run explicit-state model checking and all-input 64-bit SMT obligations.
-Requires existing rustc/rustfmt and Z3. Never installs tools. Not a unit test suite.
+"""Run all-input 64-bit SMT obligations for the transfer guards.
+Requires existing rustfmt and Z3. Never installs tools. Not a unit test suite.
 """
 import ast
 import hashlib
@@ -31,7 +31,7 @@ def smt(name, assertions, expected='unsat', body=None):
 
 
 def main():
-    for tool in ['z3','rustc','rustfmt']:
+    for tool in ['z3','rustfmt']:
         if not shutil.which(tool):
             raise RuntimeError(f'{tool} is required; install/configure it explicitly (no automatic installation)')
     source=ROOT/'crates/dl-core/src/safety.rs'
@@ -62,14 +62,8 @@ def main():
         'removed_overflow_checks':smt('chunk_allowed',f'(assert admitted)\n(assert (not {physical}))','sat',weak),
         'removed_retained_byte_check':smt('fresh_whole_allowed','(assert admitted)\n(assert (not (= done (_ bv0 64))))','sat','(and ok first known (= start (_ bv0 64)) (= end size))'),
     }
-    binary=ROOT/'target/verification/control-check';binary.parent.mkdir(parents=True,exist_ok=True)
-    run(['rustc','--edition=2024','-D','warnings',str(ROOT/'verification/control_check.rs'),'-o',str(binary)])
-    try:
-        model=json.loads(run([str(binary)]))
-    except json.JSONDecodeError as error:
-        raise RuntimeError('Invalid model-checker output; verification failed closed') from error
-    paths=['crates/dl-cli/src/tui/control.rs','crates/dl-cli/src/tui.rs','crates/dl-core/src/safety.rs','crates/dl-core/src/transfer.rs','verification/predicates.py','verification/check.py','verification/control_check.rs']
-    report={'status':'passed','solver':run(['z3','--version']),'control_model':model,'smt_obligations':obligations,'mutation_counterexamples':negatives,'sha256':{p:hashlib.sha256((ROOT/p).read_bytes()).hexdigest() for p in paths},'scope':'Production finite control reducer and generated transfer arithmetic/whole-200 guards. Not a proof of the complete downloader, UI wiring, DB/filesystem/network, providers, or decoder correctness.'}
+    paths=['crates/dl-core/src/safety.rs','crates/dl-core/src/transfer.rs','verification/predicates.py','verification/check.py']
+    report={'status':'passed','solver':run(['z3','--version']),'smt_obligations':obligations,'mutation_counterexamples':negatives,'sha256':{p:hashlib.sha256((ROOT/p).read_bytes()).hexdigest() for p in paths},'scope':'Generated transfer arithmetic/whole-200 guards. Not a proof of the complete downloader, DB/filesystem/network, providers, or decoder correctness.'}
     (ROOT/'verification/last-report.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report,indent=2))
 

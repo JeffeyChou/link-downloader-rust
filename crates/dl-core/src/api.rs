@@ -50,8 +50,6 @@ pub fn describe() -> Value {
      "not_an_agent":true
     });
     let additional = json!({
-    "settings.get":{"effect":"read explicitly saved TUI defaults, not task/job options"},
-    "settings.set":{"options_schema":"options","effect":"save validated TUI defaults with absolute output; never alter plans/jobs"},
     "job.run":{"required":["id"],"effect":"explicitly run only this queued job under the shared worker lease"},
     "jobs.recover":{"effect":"mark abandoned running jobs interrupted after acquiring worker lease; never execute jobs"}
     });
@@ -99,15 +97,6 @@ pub async fn call(
         .cloned()
         .ok_or_else(|| input_error("Input must be an object"))?;
     match operation {
-        "settings.get" => {
-            empty(object)?;
-            Ok(json!({"options":engine.ui_options()?}))
-        }
-        "settings.set" => {
-            let options = serde_json::from_value(Value::Object(object))
-                .map_err(|_| input_error("Invalid TUI settings"))?;
-            Ok(json!({"options":engine.save_ui_options(options)?}))
-        }
         "account.login" | "account.status" | "account.import" | "account.clear" => {
             let site = object
                 .remove("site")

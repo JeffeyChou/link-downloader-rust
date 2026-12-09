@@ -2,6 +2,11 @@
 # Rust source-tree launcher. Never silently fall back to the frozen Go prototype.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# Use this checkout's development yt-dlp when none is configured or on PATH.
+if [ -z "${DL_YTDLP:-}" ] && ! command -v yt-dlp >/dev/null 2>&1 && [ -x "$ROOT/.venv/bin/yt-dlp" ]; then
+  DL_YTDLP="$ROOT/.venv/bin/yt-dlp"
+  export DL_YTDLP
+fi
 if [ -x "$ROOT/target/release/dl" ]; then
   exec "$ROOT/target/release/dl" "$@"
 fi

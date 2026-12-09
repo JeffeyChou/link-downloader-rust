@@ -5,7 +5,7 @@ not a claim of correctness based on how many examples pass. The downloader does
 not run a solver at runtime. The verification tools are developer requirements,
 never silently installed by `dl`.
 
-Run from the repository root with existing Z3, rustc, rustfmt and Python:
+Run from the repository root with existing Z3, rustfmt and Python:
 
 ```sh
 python3 verification/check.py
@@ -16,43 +16,6 @@ compiler error, generated-code drift or malformed checker result fails the gate.
 The deliberately weakened negative controls instead require `sat`. A successful
 report is written to `verification/last-report.json`, including checked-source
 hashes. An old report is not evidence for changed sources: rerun the command.
-
-## Production TUI control machine
-
-`crates/dl-cli/src/tui/control.rs` is the actual reducer used by the workbench.
-The checker compiles that same Rust file, not a separately reimplemented model.
-State fields are private: callers can read them but can change them only through
-reducer actions. The initial state comes from `Default`.
-
-The state is a finite product of metadata phase, transfer phase, shutdown flag
-and 0–64 locally approved pending jobs. Breadth-first exploration runs until no
-new reachable state exists, over every action at every state. There is no trace
-length cutoff. The current model has **2,270 states and 43,130 transitions**, with
-14 checked properties.
-The number is an exhaustive closure result for this model, not a sampling target.
-
-The checked properties include:
-
-- Only explicit confirmation of a ready action grants submission authorization.
-- Successful submission grants one queue credit; starting/dropping consumes one.
-  Credits cannot appear without the submission/confirmation path.
-- Only an idle transfer with a prior credit can start; start and cancellation
-  effects cannot be emitted together.
-- Queue admission cannot exceed the production limit of 64 pending jobs.
-- Cancellation remains stopping until completion is acknowledged.
-- Closing is irreversible and forbids new resolve/plan/submit/start effects.
-- Changing settings, backing out or navigating away invalidates a ready confirmation.
-- A context change while planning moves into a discard-pending state. A late plan
-  acknowledgement cannot resurrect confirmation, even if the user navigates back.
-- Under the assumption that already-started operations acknowledge completion,
-  closing drains without executing pending jobs. This is conditional liveness,
-  not a proof that an arbitrary external process or disk will respond.
-
-The model abstracts URL/ID strings, SQLite and operation bodies. It does **not**
-prove that a particular job ID is wired to a particular UI row or that a frozen
-plan is persisted atomically. Those boundaries still need code review and actual
-PTY/core integration. The core worker lease is an additional execution barrier.
-The model covers this TUI's worker, not workers separately started by the user.
 
 ## All-input transfer arithmetic and whole-file response guards
 
@@ -95,7 +58,7 @@ obligations distinguish unsafe predicates instead of passing vacuously.
 
 ## Trusted base and remaining obligations
 
-The small expression translator, Rust compiler, solver, checker, initial state
+The small expression translator, Rust compiler, rustfmt, solver, checker
 and stated environmental assumptions are trusted. Solver UNSAT results are not
 independently checked proof certificates here. The generator and solver have no
 access to account cookies, download URLs or private acceptance state.
@@ -107,7 +70,9 @@ publication semantics, cross-process cancellation, parser bounds and credential
 scope. Neither model checking nor unit tests establish real-provider availability,
 remote-source authenticity, decoder correctness or cross-platform behavior.
 
-Existing regressions remain, as required by project rules. New PTY integrations
-exercise repeated link entry, selective durable-job execution, cancellation and
-restart, file-based scoped session import, and explicit confirmation. These are
-checks of implementation/model wiring, not substitutes for the formal claims.
+Existing regressions remain, as required by project rules. They check
+implementation wiring, not substitutes for the formal claims.
+
+The finite control model of the former terminal workbench was removed together
+with the workbench (2026-12-09). The CLI is a thin, non-interactive front end over
+the same core operations; it adds no queue or confirmation state of its own.

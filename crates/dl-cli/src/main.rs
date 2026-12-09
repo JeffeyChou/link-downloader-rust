@@ -1,5 +1,7 @@
-mod tui;
-use clap::{Args, Parser, Subcommand};
+mod human;
+use clap::{
+    Args, CommandFactory, FromArgMatches, Parser, Subcommand, error::ErrorKind, parser::ValueSource,
+};
 use dl_core::{
     Engine,
     api::{describe, input_error},
@@ -12,94 +14,108 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
+const AFTER_HELP: &str = "\
+Examples:
+  dl 'https://www.youtube.com/watch?v=VIDEO_ID'
+  dl 'https://example.org/file.zip' -o ~/Downloads
+  dl 'https://www.youtube.com/watch?v=VIDEO_ID' -q audio
+  dl resume TASK_ID
+
+Video sites such as YouTube need yt-dlp (and ffmpeg to merge video+audio).
+Run `dl doctor` to check them. Scripts and agents: add --json, or see
+`dl api describe` and docs/api.md for the full JSON interface.";
+
 #[derive(Parser)]
 #[command(
     name = "dl",
     version,
-    about = "Rust-native downloader tool. No embedded agent or model."
+    about = "Download a link: files, YouTube/Bilibili videos, HLS streams.",
+    after_help = AFTER_HELP
 )]
 struct Cli {
-    #[arg(long, env = "DL_HOME", global = true)]
+    #[arg(long, env = "DL_HOME", global = true, hide = true)]
     data: Option<PathBuf>,
-    /// Explicit commands return JSON; no command opens the interactive workbench.
+    /// Print one machine-readable JSON result instead of progress and text.
     #[arg(long, global = true)]
     json: bool,
+    /// Link to download (same as `dl get URL`).
+    url: Option<String>,
+    #[command(flatten)]
+    options: TransferArgs,
     #[command(subcommand)]
     command: Option<Command>,
 }
 #[derive(Subcommand)]
 enum Command {
-    #[command(alias = "get")]
-    Download {
+    /// Download a link.
+    #[command(alias = "download")]
+    Get {
         url: String,
         #[command(flatten)]
         options: TransferArgs,
     },
-    Probe {
-        url: String,
+    /// Continue an interrupted download by its task ID.
+    Resume { id: String },
+    /// List downloads and their task IDs.
+    Tasks,
+    /// Check optional tools (yt-dlp, ffmpeg).
+    Doctor,
+    /// Manage scoped site cookies (Douyin, Xiaohongshu, WeChat Channels).
+    Account {
+        #[command(subcommand)]
+        command: Account,
     },
-    Tui {
-        #[arg(conflicts_with = "probe")]
-        url: Option<String>,
-        #[arg(long)]
-        probe: Option<String>,
-        #[command(flatten)]
-        options: TransferArgs,
-    },
-    Preview {
-        id: String,
-    },
+    // Composable JSON commands for scripts and external agents. Hidden from
+    // the short help; documented in docs/api.md.
+    #[command(hide = true)]
+    Probe { url: String },
+    #[command(hide = true)]
+    Preview { id: String },
+    #[command(hide = true)]
     DownloadProbe {
         id: String,
         #[command(flatten)]
         options: TransferArgs,
     },
+    #[command(hide = true)]
     Plan {
         id: String,
         #[command(flatten)]
         options: TransferArgs,
     },
-    Execute {
-        id: String,
-    },
+    #[command(hide = true)]
+    Execute { id: String },
+    #[command(hide = true)]
     Workspace {
         #[command(subcommand)]
         command: Workspace,
     },
-    Resume {
-        id: String,
-    },
-    Refresh {
-        id: String,
-    },
-    Task {
-        id: String,
-    },
-    Tasks,
+    #[command(hide = true)]
+    Refresh { id: String },
+    #[command(hide = true)]
+    Task { id: String },
+    #[command(hide = true)]
     Events {
         #[arg(long, default_value_t = 0)]
         after: u64,
         #[arg(long, default_value_t = 100)]
         limit: usize,
     },
+    #[command(hide = true)]
     Jobs {
         #[command(subcommand)]
         command: Jobs,
     },
+    #[command(hide = true)]
     Worker {
         #[arg(long)]
         once: bool,
     },
-    Account {
-        #[command(subcommand)]
-        command: Account,
-    },
-    Doctor,
-    Expand {
-        id: String,
-        entry: String,
-    },
+    #[command(hide = true)]
+    Expand { id: String, entry: String },
+    #[command(hide = true)]
     Capabilities,
+    #[command(hide = true)]
     Api {
         #[command(subcommand)]
         command: Api,
@@ -160,17 +176,23 @@ enum Api {
 }
 #[derive(Args)]
 struct TransferArgs {
+    /// Output directory.
     #[arg(short = 'o', long, default_value = ".")]
     output: PathBuf,
-    #[arg(long,default_value_t=dl_core::model::DEFAULT_BUDGET)]
+    /// Quality for video sites.
+    #[arg(short = 'q', long, default_value="balanced", value_parser=["balanced","small","original","audio"])]
+    quality: String,
+    /// Size cap, e.g. 500M, 4G or plain bytes.
+    #[arg(long, value_parser = parse_size, default_value = "1G")]
     max_bytes: u64,
-    #[arg(long, default_value_t = 8)]
-    connections: usize,
+    /// Allow sources whose size is unknown in advance (the cap still applies).
     #[arg(long)]
     allow_unknown: bool,
-    #[arg(long, default_value="balanced", value_parser=["balanced","small","original","audio"])]
-    quality: String,
-    #[arg(long)]
+    /// Parallel connections for one file.
+    #[arg(long, default_value_t = 8)]
+    connections: usize,
+    /// Exact format ID from `dl probe` (overrides --quality).
+    #[arg(long, hide = true)]
     variant: Option<String>,
 }
 impl From<TransferArgs> for Options {
@@ -183,6 +205,38 @@ impl From<TransferArgs> for Options {
             quality: serde_json::from_value(json!(a.quality)).expect("clap validated quality"),
             variant: a.variant,
         }
+    }
+}
+/// Plain bytes, or a binary K/M/G/T suffix with optional `B`/`iB`.
+fn parse_size(text: &str) -> Result<u64, String> {
+    let lower = text.trim().to_ascii_lowercase();
+    let lower = lower
+        .strip_suffix("ib")
+        .or_else(|| lower.strip_suffix('b'))
+        .unwrap_or(&lower);
+    let (digits, shift) = match lower.char_indices().last() {
+        Some((i, 'k')) => (&lower[..i], 10),
+        Some((i, 'm')) => (&lower[..i], 20),
+        Some((i, 'g')) => (&lower[..i], 30),
+        Some((i, 't')) => (&lower[..i], 40),
+        _ => (lower, 0),
+    };
+    let value: u64 = digits
+        .trim()
+        .parse()
+        .map_err(|_| format!("expected a size like 500M or 4G, got {text:?}"))?;
+    value
+        .checked_mul(1u64 << shift)
+        .ok_or_else(|| "size is too large".into())
+}
+/// Accept a pasted `www.example.org/...` link without a scheme. Share text
+/// (with spaces) and anything that already names a scheme pass unchanged.
+fn normalize_url(url: String) -> String {
+    let trimmed = url.trim();
+    if !trimmed.contains("://") && !trimmed.contains(char::is_whitespace) && trimmed.contains('.') {
+        format!("https://{trimmed}")
+    } else {
+        url
     }
 }
 fn default_home() -> PathBuf {
@@ -251,34 +305,112 @@ async fn shutdown_signal() {
     #[cfg(not(any(unix, windows)))]
     control_c.await;
 }
+fn exit_code(fault: &Fault) -> i32 {
+    if fault.code == "CANCELLED" {
+        130
+    } else if fault.blocked() {
+        3
+    } else {
+        1
+    }
+}
+/// Commands that print human text unless `--json` is given. Every other
+/// command is part of the JSON interface and always prints the envelope.
+enum Human {
+    Download(String, Options),
+    Resume(String),
+    Tasks,
+    Doctor,
+}
+/// Like `Cli::try_parse_from`, but top-level download options are refused when a
+/// subcommand is used instead of being silently ignored (`dl -o x tasks`).
+fn parse_from<I, T>(args: I) -> Result<Cli, clap::Error>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<std::ffi::OsString> + Clone,
+{
+    let mut command = Cli::command();
+    let matches = command.try_get_matches_from_mut(args)?;
+    let cli = Cli::from_arg_matches(&matches)?;
+    if cli.command.is_some() {
+        for id in [
+            "output",
+            "quality",
+            "max_bytes",
+            "allow_unknown",
+            "connections",
+            "variant",
+        ] {
+            if matches.value_source(id) == Some(ValueSource::CommandLine) {
+                return Err(command.error(
+                    ErrorKind::ArgumentConflict,
+                    format!(
+                        "--{} only applies to a download: dl get URL --{0} …",
+                        id.replace('_', "-")
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(cli)
+}
+fn human_command(cli: Cli) -> Result<Human, Box<Cli>> {
+    if cli.json {
+        return Err(Box::new(cli));
+    }
+    match cli.command {
+        None => Ok(Human::Download(
+            normalize_url(cli.url.expect("URL or command is present")),
+            cli.options.into(),
+        )),
+        Some(Command::Get { url, options }) => {
+            Ok(Human::Download(normalize_url(url), options.into()))
+        }
+        Some(Command::Resume { id }) => Ok(Human::Resume(id)),
+        Some(Command::Tasks) => Ok(Human::Tasks),
+        Some(Command::Doctor) => Ok(Human::Doctor),
+        command => Err(Box::new(Cli { command, ..cli })),
+    }
+}
 #[tokio::main]
 async fn main() {
-    let cli = Cli::parse();
+    let cli = parse_from(std::env::args_os()).unwrap_or_else(|error| error.exit());
     let cancel = CancellationToken::new();
     let signal = cancel.clone();
     tokio::spawn(async move {
         shutdown_signal().await;
         signal.cancel();
     });
-    let result = run(cli, cancel).await;
-    let (body, code) = match result {
+    if cli.command.is_none() && cli.url.is_none() {
+        let _ = Cli::command().print_help();
+        std::process::exit(2);
+    }
+    let home = cli.data.clone().unwrap_or_else(default_home);
+    let cli = match human_command(cli) {
+        Err(cli) => cli,
+        Ok(human) => {
+            let result = match human {
+                Human::Download(url, options) => human::download(&home, url, options, cancel).await,
+                Human::Resume(id) => human::resume(&home, &id, cancel).await,
+                Human::Tasks => human::tasks(&home),
+                Human::Doctor => human::doctor(&cancel).await,
+            };
+            if let Err(fault) = result {
+                human::report(&fault);
+                std::process::exit(exit_code(&fault));
+            }
+            return;
+        }
+    };
+    let (body, code) = match run(*cli, home, cancel).await {
         Ok(data) => (
             json!({"schema_version":"1","status":if data.get("status")==Some(&json!("completed")){"completed"}else{"ok"},"data":data}),
             0,
         ),
-        Err(fault) => {
-            let code = if fault.code == "CANCELLED" {
-                130
-            } else if fault.blocked() {
-                3
-            } else {
-                1
-            };
-            (
-                json!({"schema_version":"1","status":if fault.blocked(){"blocked"}else{"failed"},"error":fault}),
-                code,
-            )
-        }
+        Err(fault) => (
+            json!({"schema_version":"1","status":if fault.blocked(){"blocked"}else{"failed"},"error":fault}),
+            exit_code(&fault),
+        ),
     };
     println!(
         "{}",
@@ -286,33 +418,37 @@ async fn main() {
     );
     std::process::exit(code);
 }
-async fn run(cli: Cli, cancel: CancellationToken) -> Result<Value, Fault> {
-    let Some(command) = cli.command else {
-        let engine = Engine::open(cli.data.unwrap_or_else(default_home))?;
-        let options = engine.ui_options()?.unwrap_or_default();
-        return tui::run(engine, None, None, options, cancel).await;
+async fn run(cli: Cli, home: PathBuf, cancel: CancellationToken) -> Result<Value, Fault> {
+    let command = match cli.command {
+        Some(command) => command,
+        None => Command::Get {
+            url: cli.url.expect("checked before JSON dispatch"),
+            options: cli.options,
+        },
     };
     match command {
         Command::Capabilities => return Ok(dl_core::capabilities()),
         Command::Api {
             command: Api::Describe,
         } => return Ok(describe()),
+        Command::Doctor => {
+            return Ok(dl_core::media::doctor(&dl_core::media::Tools::default(), &cancel).await);
+        }
         _ => {}
     }
-    let engine = Engine::open(cli.data.unwrap_or_else(default_home))?;
+    let engine = Engine::open(home)?;
     match command {
-        Command::Download { url, options } => Ok(json!(
+        Command::Get { url, options } => Ok(json!(
             engine
-                .download(Source::url(url), options.into(), cancel)
+                .download(Source::url(normalize_url(url)), options.into(), cancel)
                 .await?
         )),
-        Command::Probe { url } => Ok(json!(engine.probe(Source::url(url), cancel).await?)),
+        Command::Probe { url } => Ok(json!(
+            engine
+                .probe(Source::url(normalize_url(url)), cancel)
+                .await?
+        )),
         Command::Preview { id } => Ok(json!(engine.preview(&id, cancel).await?)),
-        Command::Tui {
-            url,
-            probe,
-            options,
-        } => tui::run(engine, url, probe, options.into(), cancel).await,
         Command::DownloadProbe { id, options } => Ok(json!(
             engine.download_probe(&id, options.into(), cancel).await?
         )),
@@ -352,13 +488,58 @@ async fn run(cli: Cli, cancel: CancellationToken) -> Result<Value, Fault> {
             }
         },
         Command::Tasks => Ok(json!(engine.tasks()?)),
-        Command::Doctor => {
-            Ok(dl_core::media::doctor(&dl_core::media::Tools::default(), &cancel).await)
-        }
         Command::Expand { id, entry } => Ok(json!(engine.expand(&id, &entry, cancel).await?)),
         Command::Api {
             command: Api::Call { operation, input },
         } => dl_core::api::call(&engine, &operation, read_input(&input)?, cancel).await,
-        _ => unreachable!(),
+        Command::Capabilities | Command::Api { .. } | Command::Doctor => unreachable!(),
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn sizes() {
+        assert_eq!(parse_size("1048576"), Ok(1 << 20));
+        assert_eq!(parse_size("500M"), Ok(500 << 20));
+        assert_eq!(parse_size("4g"), Ok(4 << 30));
+        assert_eq!(parse_size("2GiB"), Ok(2 << 30));
+        assert_eq!(parse_size("10kb"), Ok(10 << 10));
+        assert!(parse_size("G").is_err());
+        assert!(parse_size("-1").is_err());
+        assert!(parse_size("99999999999T").is_err());
+        assert_eq!(parse_size("1G"), Ok(dl_core::model::DEFAULT_BUDGET));
+    }
+    #[test]
+    fn urls() {
+        assert_eq!(
+            normalize_url("www.youtube.com/watch?v=x".into()),
+            "https://www.youtube.com/watch?v=x"
+        );
+        assert_eq!(normalize_url("http://a.b/c".into()), "http://a.b/c");
+        let share = "看看这个 https://v.douyin.com/abc/ 复制此链接";
+        assert_eq!(normalize_url(share.into()), share);
+    }
+    #[test]
+    fn cli_shapes() {
+        Cli::command().debug_assert();
+        let cli = parse_from(["dl", "https://a.b/c", "-o", "x", "-q", "audio"]).unwrap();
+        assert!(cli.command.is_none() && cli.url.is_some());
+        let cli =
+            parse_from(["dl", "--json", "get", "https://a.b/c", "--max-bytes", "2G"]).unwrap();
+        assert!(
+            cli.json
+                && matches!(cli.command, Some(Command::Get { options, .. }) if options.max_bytes == 2 << 30)
+        );
+        for args in [["dl", "--json", "tasks"], ["dl", "tasks", "--json"]] {
+            let cli = parse_from(args).unwrap();
+            assert!(cli.json && cli.url.is_none() && matches!(cli.command, Some(Command::Tasks)));
+        }
+        let cli = parse_from(["dl", "--json", "https://a.b/c"]).unwrap();
+        assert!(cli.json && cli.command.is_none() && cli.url.is_some());
+        // Transfer options belong to the download, not to other commands.
+        assert!(parse_from(["dl", "-o", "x", "tasks"]).is_err());
+        let cli = parse_from(["dl", "resume", "id", "--data", "/tmp/x"]).unwrap();
+        assert!(matches!(cli.command, Some(Command::Resume { .. })) && cli.data.is_some());
     }
 }

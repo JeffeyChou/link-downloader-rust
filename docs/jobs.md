@@ -38,7 +38,7 @@ adds submit/job/cancel_job/retry_job; its generic call remains available.
 - Cancelling queued jobs performs no network work. Active cancellation is requested
   and checkpointed; completed work can win a race with the cancellation request.
 - On worker restart or explicit recovery, abandoned running jobs become interrupted,
-  not automatically replayed. Merely opening the TUI does not start or recover jobs.
+  not automatically replayed.
   Explicit retry retains plan/task bindings, selection and budgets. Failed jobs do
   not spin. If another direct CLI owns the transfer lease, the job can become BUSY
   and needs explicit retry after that operation finishes.
@@ -47,10 +47,9 @@ adds submit/job/cancel_job/retry_job; its generic call remains available.
 - `job.get` is a historical snapshot. Use task resume to verify an already-completed
   artifact again. There is no automatic deletion of job results, sources or files.
 
-The persistent TUI submits confirmed batches and uses `job.run` for its own approved
-queue. Closing cancels its active work and preserves queued jobs. Reopening does
-not execute saved jobs; select/confirm recovery. A separately started worker can
-still consume queued work independently of the TUI.
+`job.run` lets an external caller run exactly one approved queued job under the
+same worker lease; `jobs.recover` marks abandoned running jobs interrupted without
+executing them.
 
-This is CLI/library/TUI queue support. It does not claim an HTTP service, Gopeed
+This is CLI/library queue support. It does not claim an HTTP service, Gopeed
 integration, hard-crash descendant cleanup or real Windows qualification.

@@ -3,14 +3,55 @@
 Independent Rust downloader tool, not an embedded agent. One core owns transfers,
 policy, checkpoints and structured errors. No legacy Go/Python business modules.
 
+## Quick start
+
 ```sh
-cargo build --locked -p dl-cli
-./dl                              # persistent terminal workbench
-./dl capabilities
-./dl get 'https://example.org/archive.zip' -o ./downloads
-./dl api describe
-./dl tui 'https://example.org/image.png'
-./dl workspace init ./work/my-tool
+./scripts/build-dl.sh             # or: cargo build --locked -p dl-cli
+./dl doctor                       # shows whether yt-dlp / ffmpeg are available
+./dl 'https://www.youtube.com/watch?v=VIDEO_ID'
+./dl 'https://example.org/archive.zip' -o ~/Downloads
+```
+
+`dl URL` (same as `dl get URL`) shows a progress bar and prints `Saved: <path>`.
+Useful options:
+
+| Option | Meaning |
+| --- | --- |
+| `-o DIR` | Output directory (default: current directory) |
+| `-q balanced\|small\|original\|audio` | Video quality; balanced is at most 1080p |
+| `--max-bytes 4G` | Size cap (default 1G); accepts K/M/G/T suffixes |
+| `--allow-unknown` | Allow sources whose size is not known in advance |
+| `--json` | Print one JSON result for scripts instead of text |
+
+Other everyday commands: `dl tasks` lists downloads with their IDs, `dl resume ID`
+continues an interrupted download (Ctrl-C keeps partial data), and `dl account`
+manages scoped site cookies. Failures print a one-line reason plus what to do next.
+
+### YouTube, Bilibili and other video sites
+
+These need the external `yt-dlp` executable, and `ffmpeg` to merge separate video
+and audio tracks. Nothing is installed automatically:
+
+```sh
+brew install yt-dlp ffmpeg        # or: pipx install yt-dlp
+./dl doctor
+./dl 'https://www.youtube.com/watch?v=VIDEO_ID' -o ./downloads
+```
+
+`dl` looks for `DL_YTDLP`, then `yt-dlp` on `PATH`. The `./dl` launcher also uses
+this checkout's `.venv/bin/yt-dlp` when neither is set. `DL_FFMPEG` overrides ffmpeg.
+If a video's size is unknown, re-run with `--allow-unknown`; the cap still applies.
+
+### Scripts and external agents
+
+Every command, including the hidden composable ones (`probe`, `plan`, `execute`,
+`jobs`, `worker`, `events`, `api call` and others), returns the JSON envelope
+documented in [docs/api.md](docs/api.md). Run `./dl api describe` for the schema.
+The Python SDK in `sdk/python` uses `dl api call`.
+
+## Development
+
+```sh
 cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets -- -D warnings
 ```
@@ -19,11 +60,11 @@ Implemented: native HTTP(S), parallel Range requests, validated resume,
 SQLite state, byte budgets and local SHA-256. The optional standalone yt-dlp
 adapter resolves metadata/collections; Rust downloads HTTP media tracks and
 ffmpeg stream-copies split video/audio. See [media boundaries](docs/media.md).
-The [persistent TUI workbench](docs/tui.md) supports repeated link entry, image
-previews, explicit selection, shared batch budgets, durable queue/history,
-scoped accounts and saved settings. The [public API/SDK/workspace](docs/api.md) supports custom
-external tools. Optional [durable jobs and an explicit worker](docs/jobs.md), plus
-cursor-based task/job events, reuse the same state. Finite unencrypted HLS (TS and fMP4) uses native fragment tasks.
+The [public API/SDK/workspace](docs/api.md) supports custom external tools,
+including image previews, explicit collection selection and shared batch budgets.
+Optional [durable jobs and an explicit worker](docs/jobs.md), plus cursor-based
+task/job events, reuse the same state. Finite unencrypted HLS (TS and fMP4) uses
+native fragment tasks.
 [Experimental native site adapters and scoped accounts](docs/sites.md) cover
 Douyin, Xiaohongshu/Rednote and WeChat Channels. Sampled native video downloads
 passed for all three, plus explicit Xiaohongshu image selections. Douyin passed
@@ -31,8 +72,8 @@ without imported cookies and at 1080p with anonymous browser guest cookies.
 These are sample-level checks, not full site parity; see the documented limits.
 DASH, additional providers and Gopeed remain unimplemented.
 
-Critical TUI control states are exhaustively model-checked; transfer arithmetic
-and whole-file response guards have all-u64 Z3 checks, with explicit limits.
+Transfer arithmetic and whole-file response guards have all-u64 Z3 checks, with
+explicit limits.
 See [formal verification scope](docs/formal-checks.md). These are not a claim
 that the entire downloader or external websites have been formally verified.
 
@@ -40,26 +81,10 @@ See [implementation and API](docs/rust-core.md). Runtime `capabilities` must rep
 what is actually connected, not the roadmap. No accounts or download data are
 included. No remote repository has been configured.
 
-## YouTube
-
-```sh
-./dl doctor
-# Set a trusted executable path if yt-dlp is not on PATH:
-export DL_YTDLP=/path/to/yt-dlp
-./dl get 'https://www.youtube.com/watch?v=VIDEO_ID' -o ./downloads
-./dl tui 'https://www.youtube.com/watch?v=VIDEO_ID' -o ./downloads
-```
-
-YouTube uses optional standalone yt-dlp; split tracks need ffmpeg on PATH (or
-`DL_FFMPEG`). Nothing is installed automatically. Balanced defaults to at most
-1080p within a 1 GiB content cap. If size is unknown, inspect the plan and opt in
-with `--allow-unknown` (or `u` in the TUI); the cap still applies. In this checkout,
-the previously prepared development executable is `.venv/bin/yt-dlp`.
-
 Local release checks (POSIX shell):
 
 ```sh
-python3 verification/check.py       # requires existing Z3, rustc, rustfmt
+python3 verification/check.py       # requires existing Z3 and rustfmt
 ./scripts/build-dl.sh
 DL_TEST_BINARY="$PWD/target/release/dl" python3 -m unittest discover -s tests -v
 # Add DL_TEST_MEDIA=1 when the documented optional media tools are installed.
