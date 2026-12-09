@@ -7,7 +7,6 @@ impl Engine {
     /// External resolvers can register any explicitly resolved gallery/file list.
     /// This stores descriptions only; expansion and download remain explicit.
     pub fn register_collection(&self, title: &str, sources: Vec<Source>) -> Result<Probe, Fault> {
-        let _guard = self.store.lock()?;
         if sources.is_empty() || sources.len() > 200 {
             return Err(Fault::new(
                 "INVALID_ARGUMENT",

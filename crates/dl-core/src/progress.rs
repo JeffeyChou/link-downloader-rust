@@ -13,6 +13,9 @@ pub struct Progress {
 impl Engine {
     pub fn progress(&self, id: &str) -> Result<Progress, Fault> {
         let task = self.store.task(id)?;
+        let complete_input_set = task.variant.is_none()
+            || matches!(task.status, Status::Completed)
+            || task.input_count == Some(task.children.len());
         let ids = if task.children.is_empty() {
             vec![task.id.clone()]
         } else {
@@ -30,7 +33,7 @@ impl Engine {
             id: task.id,
             status: task.status,
             durable_bytes: done,
-            total_bytes: total,
+            total_bytes: if complete_input_set { total } else { None },
         })
     }
 }

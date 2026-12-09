@@ -220,3 +220,35 @@ async fn media_refresh_retains_exact_variant_and_child() {
     let done = engine.resume(&id, CancellationToken::new()).await.unwrap();
     assert_eq!(std::fs::read(done.path).unwrap(), *bytes.data);
 }
+
+#[tokio::test]
+async fn progress_does_not_claim_all_inputs_from_an_incomplete_child_set() {
+    let page = Fixture::new(Mode::Html, 20, false);
+    let video = Fixture::new(Mode::Ranges, 5 << 20, true);
+    let audio = Fixture::new(Mode::Ranges, 128, false);
+    let dir = TempDir::new().unwrap();
+    let engine=Engine::open_with_tools(dir.path().join("state"),tool(&dir,json!({"title":"Progress","formats":[{"format_id":"v","url":video.url,"protocol":"http","ext":"mp4","vcodec":"avc","acodec":"none","height":720,"filesize":5<<20},{"format_id":"a","url":audio.url,"protocol":"http","ext":"m4a","vcodec":"none","acodec":"aac","filesize":128}]}))).unwrap();
+    let probe = engine
+        .probe(page.source(), CancellationToken::new())
+        .await
+        .unwrap();
+    let token = CancellationToken::new();
+    let stop = token.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        stop.cancel();
+    });
+    let mut opts = options(&dir);
+    opts.connections = 1;
+    let error = engine
+        .download_probe(&probe.id, opts, token)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "CANCELLED");
+    let id = error.task_id.as_ref().unwrap();
+    let task = engine.task(id).unwrap();
+    assert_eq!(task.input_count, Some(2));
+    assert_eq!(task.children.len(), 1);
+    assert_eq!(engine.progress(id).unwrap().total_bytes, None);
+    assert_eq!(audio.requests.load(Ordering::Relaxed), 0);
+}

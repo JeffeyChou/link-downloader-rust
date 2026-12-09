@@ -19,7 +19,6 @@ pub struct Plan {
 }
 impl Engine {
     pub fn plan(&self, id: &str, options: Options) -> Result<Plan, Fault> {
-        let _guard = self.store.lock()?;
         self.make_plan(id, options)
     }
     pub(crate) fn make_plan(&self, id: &str, mut options: Options) -> Result<Plan, Fault> {

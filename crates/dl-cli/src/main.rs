@@ -76,6 +76,12 @@ enum Command {
         id: String,
     },
     Tasks,
+    Events {
+        #[arg(long, default_value_t = 0)]
+        after: u64,
+        #[arg(long, default_value_t = 100)]
+        limit: usize,
+    },
     Jobs {
         #[command(subcommand)]
         command: Jobs,
@@ -293,6 +299,7 @@ async fn run(cli: Cli, cancel: CancellationToken) -> Result<Value, Fault> {
         Command::Refresh { id } => Ok(json!(engine.refresh_source(&id, cancel).await?)),
         Command::Task { id } => Ok(json!(engine.task(&id)?)),
         Command::Worker { once } => engine.run_worker(once, cancel).await,
+        Command::Events { after, limit } => Ok(json!(engine.events(after, limit)?)),
         Command::Jobs { command } => match command {
             Jobs::Submit {
                 operation,

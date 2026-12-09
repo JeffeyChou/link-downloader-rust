@@ -32,6 +32,7 @@ pub fn describe() -> Value {
       "resume":{"required":["id"],"effect":"resume same task; revalidate origin and output"},
       "task":{"required":["id"],"effect":"read persisted snapshot"},
       "progress":{"required":["id"],"effect":"read durable segment/child checkpoints"},
+      "events":{"optional":["after","limit"],"effect":"read redacted committed task/job notifications after a cursor"},
       "job.submit":{"required":["operation","input"],"optional":["request_key"],"effect":"persist an optional worker job; does not start a worker or transfer"},
       "job.get":{"required":["id"],"effect":"read redacted queue snapshot and durable bindings"},
       "jobs":{"optional":["limit"],"effect":"list up to 100 recent queue snapshots"},
@@ -82,6 +83,14 @@ pub async fn call(
         .cloned()
         .ok_or_else(|| input_error("Input must be an object"))?;
     match operation {
+        "events" => {
+            let after: u64 = serde_json::from_value(object.remove("after").unwrap_or(json!(0)))
+                .map_err(|_| input_error("after must be an unsigned integer"))?;
+            let limit: usize = serde_json::from_value(object.remove("limit").unwrap_or(json!(100)))
+                .map_err(|_| input_error("limit must be an integer"))?;
+            empty(object)?;
+            Ok(json!(engine.events(after, limit)?))
+        }
         "job.submit" => {
             let operation = object
                 .remove("operation")

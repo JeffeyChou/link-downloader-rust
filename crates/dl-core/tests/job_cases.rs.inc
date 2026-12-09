@@ -37,6 +37,12 @@ async fn queue_accepts_work_during_transfer_and_cancel_retry_keeps_task(){
   tokio::time::sleep(Duration::from_millis(5)).await;
  }
  let task_id=task_id.expect("worker should bind and begin its native task");
+ // Independent probing, planning and gallery metadata remain usable during work.
+ let probe=engine.probe(fixture.source(),CancellationToken::new()).await.unwrap();
+ let plan=engine.plan(&probe.id,options(&dir)).unwrap();
+ engine.plan_batch(&[probe.id],options(&dir)).unwrap();
+ engine.register_collection("While downloading",vec![fixture.source()]).unwrap();
+ assert_eq!(engine.execute(&plan.id,CancellationToken::new()).await.unwrap_err().code,"BUSY");
  let second=engine.submit_job("download",json!({"url":fixture.url}),None).unwrap();
  assert_eq!(engine.run_worker(true,CancellationToken::new()).await.unwrap_err().code,"BUSY");
  engine.cancel_job(&first.id).unwrap();active.await.unwrap().unwrap();
@@ -57,4 +63,20 @@ async fn abandoned_worker_requires_retry_and_reuses_the_plan(){
  conn.execute("UPDATE jobs SET status='running',body=?2 WHERE id=?1",rusqlite::params![job.id,body.to_string()]).unwrap();
  engine.run_worker(true,CancellationToken::new()).await.unwrap();assert_eq!(engine.job(&job.id).unwrap().status,JobStatus::Interrupted);assert_eq!(fixture.requests.load(Ordering::Relaxed),requests);
  engine.retry_job(&job.id).unwrap();engine.run_worker(true,CancellationToken::new()).await.unwrap();let done=engine.job(&job.id).unwrap();assert_eq!(done.status,JobStatus::Completed);assert_eq!(done.task_id,task_id);assert_eq!(fixture.requests.load(Ordering::Relaxed),requests);
+}
+
+#[tokio::test]
+async fn event_cursors_are_durable_redacted_and_ordered(){
+ let fixture=Fixture::new(Mode::Ranges,4096,false);let dir=TempDir::new().unwrap();let engine=Engine::open(dir.path().join("state")).unwrap();
+ let job=engine.submit_job("download",json!({"url":format!("{}?token=private",fixture.url)}),None).unwrap();
+ let first=engine.events(0,1).unwrap();assert_eq!(first.events.len(),1);assert_eq!(first.events[0].id,job.id);assert_eq!(first.events[0].status,"queued");
+ engine.run_worker(true,CancellationToken::new()).await.unwrap();
+ let all=engine.events(0,100).unwrap();assert!(all.events.windows(2).all(|p|p[0].seq<p[1].seq));
+ let statuses:Vec<_>=all.events.iter().filter(|e|e.kind=="task").map(|e|e.status.as_str()).collect();assert_eq!(statuses,vec!["queued","downloading","finalizing","completed"]);
+ let public=serde_json::to_string(&all).unwrap();assert!(!public.contains(&fixture.url));assert!(!public.contains("private"));
+ let mut cursor=first.cursor;let mut count=1;
+ loop{let page=engine.events(cursor,1).unwrap();if page.events.is_empty(){assert_eq!(page.cursor,cursor);break;}assert!(page.cursor>cursor);cursor=page.cursor;count+=1;}
+ assert_eq!(count,all.events.len());
+ let reopened=Engine::open(dir.path().join("state")).unwrap();assert_eq!(reopened.events(0,100).unwrap().cursor,cursor);
+ assert_eq!(engine.events(0,1001).unwrap_err().code,"INVALID_ARGUMENT");
 }

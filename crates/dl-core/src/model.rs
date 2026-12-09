@@ -137,6 +137,18 @@ pub enum Status {
     Finalizing,
     Completed,
 }
+impl Status {
+    pub(crate) fn key(&self) -> &'static str {
+        match self {
+            Self::Queued => "queued",
+            Self::Downloading => "downloading",
+            Self::Paused => "paused",
+            Self::Failed => "failed",
+            Self::Finalizing => "finalizing",
+            Self::Completed => "completed",
+        }
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Artifact {
@@ -158,6 +170,8 @@ pub struct Task {
     pub variant: Option<String>,
     #[serde(default)]
     pub children: Vec<String>,
+    #[serde(default)]
+    pub input_count: Option<usize>,
 }
 #[derive(Clone, Debug)]
 pub(crate) struct Segment {

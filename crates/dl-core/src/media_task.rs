@@ -96,10 +96,18 @@ impl Engine {
     ) -> Result<Vec<std::path::PathBuf>, Fault> {
         let mut remaining = task.options.max_bytes;
         let mut inputs = vec![];
+        task.input_count = Some(sources.len());
         task.status = Status::Downloading;
         task.last_error = None;
         self.store.save_task(task)?;
         for (index, source) in sources.iter().enumerate() {
+            if remaining == 0 {
+                return Err(Fault::new(
+                    "BUDGET_EXCEEDED",
+                    "media",
+                    "No content budget remains for the next input",
+                ));
+            }
             if cancel.is_cancelled() {
                 return Err(Fault::cancelled());
             }

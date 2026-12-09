@@ -22,7 +22,6 @@ pub struct BatchResult {
 }
 impl Engine {
     pub fn plan_batch(&self, ids: &[String], options: Options) -> Result<BatchPlan, Fault> {
-        let _guard = self.store.lock()?;
         options.validate()?;
         if ids.is_empty() {
             return Err(Fault::new(

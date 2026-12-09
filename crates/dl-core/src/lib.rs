@@ -3,6 +3,7 @@
 pub mod api;
 pub mod batch;
 mod collection;
+pub mod events;
 mod hls;
 mod http;
 pub mod jobs;
@@ -44,7 +45,7 @@ impl Engine {
         })
     }
     pub async fn probe(&self, source: Source, cancel: CancellationToken) -> Result<Probe, Fault> {
-        let _guard = self.store.lock()?;
+        // New immutable metadata records do not mutate active transfer state.
         self.inspect(&source, &cancel).await
     }
     async fn inspect(&self, source: &Source, cancel: &CancellationToken) -> Result<Probe, Fault> {
@@ -170,6 +171,7 @@ impl Engine {
             last_error: None,
             variant: None,
             children: vec![],
+            input_count: None,
         };
         let segments = split(
             probe.size,
@@ -188,7 +190,6 @@ impl Engine {
         entry: &str,
         cancel: CancellationToken,
     ) -> Result<Probe, Fault> {
-        let _guard = self.store.lock()?;
         let recipe: media::Recipe = self.store.document(&format!("media:{id}"))?;
         let source = recipe.entries.get(entry).ok_or_else(|| {
             Fault::new(
@@ -518,7 +519,7 @@ pub fn capabilities() -> serde_json::Value {
     serde_json::json!({
      "implementation":"rust-native", "schema_version":model::SCHEMA_VERSION,
      "operations":api::describe()["operations"].as_object().map(|ops|ops.keys().cloned().collect::<Vec<_>>()).unwrap_or_default(),
-     "native":["http","https","parallel_ranges","sqlite_checkpoints","source_validators","sha256","structured_errors","finite_unencrypted_hls","explicit_verified_source_refresh","durable_jobs","explicit_worker"],
+     "native":["http","https","parallel_ranges","sqlite_checkpoints","source_validators","sha256","structured_errors","finite_unencrypted_hls","explicit_verified_source_refresh","durable_jobs","explicit_worker","event_journal"],
      "external_processes_required":[],
      "optional":{"yt-dlp":"metadata, bounded collections and direct HTTP media tracks","ffmpeg":"stream-copy merge; no re-encoding"},
      "not_yet_connected":["DASH, encrypted/byterange/live HLS","cloud drives","Telegram","BitTorrent","native Kitty/iTerm2/Sixel protocols","Gopeed extension"],

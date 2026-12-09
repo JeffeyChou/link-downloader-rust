@@ -109,3 +109,18 @@ Optional durable jobs are documented in [jobs.md](jobs.md). `job.submit` is only
 an acknowledgement: no worker starts automatically and queued is not completed.
 The Python SDK's generic operation name is positional-only, so payload keys such
 as `operation` remain available to `job.submit` without parameter collisions.
+
+### Event journal and concurrent metadata
+
+`events {"after":0,"limit":100}` / `dl events --after 0` returns a durable cursor
+and redacted `{seq,kind,id,status}` entries. Task transitions and job state/binding
+changes are committed in the same SQLite transaction as their events. Use the
+returned cursor for the next page; the maximum page is 1000. Byte progress remains
+in `progress`; this is a queryable journal, not a push stream. Old records are not
+backfilled when upgrading, and cursors belong to one data directory.
+
+Probe/expand/new plan/collection registration and preview caching do not need the
+transfer writer lease. They remain available during a worker download. Actual
+transfer, resume and source replacement still require that lease. Media progress
+reports no total until all expected inputs have child records; an early completed
+fragment is not presented as 100% of an unexpanded input set.

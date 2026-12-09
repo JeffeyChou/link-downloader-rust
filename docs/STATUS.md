@@ -116,3 +116,12 @@ upstream source import without checking the exact revision's license.
   concurrent enqueue + worker exclusion + same-task resume, and interrupted replay.
 - Current local gate: 36 regular Rust tests, nine regular Python SDK/PTY tests,
   formatting and strict Clippy. Optional real media tests remain a separate gate.
+
+## Observability and concurrent metadata
+
+- Transactional, redacted task/job event journal with bounded cursor pagination.
+- Independent metadata creation/planning remains available during worker transfer;
+  transfer mutation is still exclusively leased. This is covered by the queue test.
+- Media tasks track the expected input count so partially expanded children cannot
+  appear to constitute a complete byte total. A two-track cancellation test covers it.
+- Cursor ordering, pagination, persistence and redaction have dedicated fixture tests.

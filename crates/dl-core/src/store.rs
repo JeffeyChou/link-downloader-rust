@@ -22,6 +22,14 @@ fn db_error(e: impl ToString) -> Fault {
     Fault::new("STATE_ERROR", "state", "Database operation failed").cause(e)
 }
 
+fn record_event(conn: &Connection, kind: &str, id: &str, status: &str) -> Result<(), Fault> {
+    conn.execute(
+        "INSERT INTO events(kind,object_id,status) VALUES (?1,?2,?3)",
+        params![kind, id, status],
+    )
+    .map_err(db_error)?;
+    Ok(())
+}
 impl Store {
     pub fn open(home: &Path) -> Result<Self, Fault> {
         let absolute = std::path::absolute(home).map_err(|e| Fault::io("state", e))?;
@@ -49,6 +57,7 @@ impl Store {
           CREATE TABLE IF NOT EXISTS probes(id TEXT PRIMARY KEY, body TEXT NOT NULL, source TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, body TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY, body TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, object_id TEXT NOT NULL, status TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, status TEXT NOT NULL, body TEXT NOT NULL);
           CREATE INDEX IF NOT EXISTS job_status ON jobs(status);
           CREATE TABLE IF NOT EXISTS job_requests(key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, job_id TEXT NOT NULL);
@@ -111,6 +120,26 @@ impl Store {
             .map_err(|e| Fault::io("state", e))?;
         FileExt::try_lock_exclusive(&file).map_err(|_| Fault::new("BUSY", "state", message))?;
         Ok(Guard(file))
+    }
+    pub fn events(&self, after: u64, limit: usize) -> Result<Vec<crate::events::Event>, Fault> {
+        let conn = self.conn.lock().map_err(db_error)?;
+        let mut statement = conn
+            .prepare(
+                "SELECT seq,kind,object_id,status FROM events WHERE seq>?1 ORDER BY seq LIMIT ?2",
+            )
+            .map_err(db_error)?;
+        statement
+            .query_map(params![after, limit], |r| {
+                Ok(crate::events::Event {
+                    seq: r.get(0)?,
+                    kind: r.get(1)?,
+                    id: r.get(2)?,
+                    status: r.get(3)?,
+                })
+            })
+            .map_err(db_error)?
+            .map(|r| r.map_err(db_error))
+            .collect()
     }
     pub fn job(&self, id: &str) -> Result<crate::jobs::SavedJob, Fault> {
         let body: Option<String> = self
@@ -209,6 +238,7 @@ impl Store {
             ],
         )
         .map_err(db_error)?;
+        record_event(&tx, "job", &job.id, job.status.key())?;
         if let Some(key) = key {
             tx.execute(
                 "INSERT INTO job_requests VALUES (?1,?2,?3)",
@@ -236,7 +266,28 @@ impl Store {
             &body.ok_or_else(|| Fault::new("NOT_FOUND", "job", "Unknown job ID"))?,
         )
         .map_err(db_error)?;
+        let before = (
+            job.status.clone(),
+            job.cancel_requested,
+            job.probe_id.clone(),
+            job.plan_id.clone(),
+            job.task_id.clone(),
+            job.batch_id.clone(),
+            job.attempts,
+        );
         let result = update(&mut job)?;
+        let after = (
+            job.status.clone(),
+            job.cancel_requested,
+            job.probe_id.clone(),
+            job.plan_id.clone(),
+            job.task_id.clone(),
+            job.batch_id.clone(),
+            job.attempts,
+        );
+        if before != after {
+            record_event(&tx, "job", id, job.status.key())?;
+        }
         tx.execute(
             "UPDATE jobs SET status=?2,body=?3 WHERE id=?1",
             params![
@@ -286,6 +337,7 @@ impl Store {
             params![task.id, serde_json::to_string(task).map_err(db_error)?],
         )
         .map_err(db_error)?;
+        record_event(&tx, "task", &task.id, task.status.key())?;
         for s in segments {
             tx.execute(
                 "INSERT INTO segments VALUES (?1,?2,?3,?4,?5)",
@@ -323,15 +375,26 @@ impl Store {
         tx.commit().map_err(db_error)
     }
     pub fn save_task(&self, task: &Task) -> Result<(), Fault> {
-        self.conn
-            .lock()
-            .map_err(db_error)?
-            .execute(
-                "UPDATE tasks SET body=?2 WHERE id=?1",
-                params![task.id, serde_json::to_string(task).map_err(db_error)?],
+        let mut conn = self.conn.lock().map_err(db_error)?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(db_error)?;
+        let previous: String = tx
+            .query_row(
+                "SELECT json_extract(body,'$.status') FROM tasks WHERE id=?1",
+                [&task.id],
+                |r| r.get(0),
             )
             .map_err(db_error)?;
-        Ok(())
+        tx.execute(
+            "UPDATE tasks SET body=?2 WHERE id=?1",
+            params![task.id, serde_json::to_string(task).map_err(db_error)?],
+        )
+        .map_err(db_error)?;
+        if previous != task.status.key() {
+            record_event(&tx, "task", &task.id, task.status.key())?;
+        }
+        tx.commit().map_err(db_error)
     }
     pub fn task(&self, id: &str) -> Result<Task, Fault> {
         let body: String = self
