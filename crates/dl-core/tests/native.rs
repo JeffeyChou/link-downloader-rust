@@ -361,3 +361,52 @@ async fn public_probe_does_not_expose_credentials() {
 mod media_cases;
 #[path = "preview_batch_cases.rs.inc"]
 mod preview_batch_cases;
+
+#[tokio::test]
+async fn verified_source_replacement_preserves_checkpoints() {
+    let fixture = Fixture::new(Mode::Ranges, 5 << 20, true);
+    let dir = TempDir::new().unwrap();
+    let engine = Engine::open(dir.path().join("state")).unwrap();
+    let token = CancellationToken::new();
+    let stop = token.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(45)).await;
+        stop.cancel();
+    });
+    let error = engine
+        .download(fixture.source(), options(&dir), token)
+        .await
+        .unwrap_err();
+    let id = error.task_id.clone().unwrap();
+    fixture.etag.store(2, Ordering::Relaxed);
+    let error = engine
+        .replace_source(
+            &id,
+            Source::url(format!("{}?token=rejected", fixture.url)),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "SOURCE_CHANGED");
+    fixture.etag.store(1, Ordering::Relaxed);
+    let paused = engine
+        .replace_source(
+            &id,
+            Source::url(format!("{}?token=rotated", fixture.url)),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert!(!serde_json::to_string(&paused).unwrap().contains("rotated"));
+    let conn = rusqlite::Connection::open(dir.path().join("state/state.sqlite3")).unwrap();
+    let source: String = conn
+        .query_row(
+            "SELECT source FROM probes WHERE id=?1",
+            [&paused.probe_id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(source.contains("rotated"));
+    let done = engine.resume(&id, CancellationToken::new()).await.unwrap();
+    assert_eq!(std::fs::read(done.path).unwrap(), *fixture.data);
+}

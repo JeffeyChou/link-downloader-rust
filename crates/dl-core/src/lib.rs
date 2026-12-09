@@ -12,6 +12,7 @@ pub mod planning;
 pub mod preview;
 mod process;
 pub mod progress;
+mod refresh;
 mod store;
 mod transfer;
 mod workspace;
@@ -499,7 +500,7 @@ pub fn capabilities() -> serde_json::Value {
     serde_json::json!({
      "implementation":"rust-native", "schema_version":model::SCHEMA_VERSION,
      "operations":api::describe()["operations"].as_object().map(|ops|ops.keys().cloned().collect::<Vec<_>>()).unwrap_or_default(),
-     "native":["http","https","parallel_ranges","sqlite_checkpoints","source_validators","sha256","structured_errors","finite_unencrypted_hls"],
+     "native":["http","https","parallel_ranges","sqlite_checkpoints","source_validators","sha256","structured_errors","finite_unencrypted_hls","explicit_verified_source_refresh"],
      "external_processes_required":[],
      "optional":{"yt-dlp":"metadata, bounded collections and direct HTTP media tracks","ffmpeg":"stream-copy merge; no re-encoding"},
      "not_yet_connected":["DASH, encrypted/byterange/live HLS","cloud drives","Telegram","BitTorrent","native Kitty/iTerm2/Sixel protocols","Gopeed extension"],

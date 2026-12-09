@@ -150,6 +150,33 @@ impl Store {
         }
         tx.commit().map_err(db_error)
     }
+    pub fn replace_sources(
+        &self,
+        sources: &[(Probe, Source)],
+        document: Option<(&str, &crate::media::Recipe)>,
+    ) -> Result<(), Fault> {
+        let mut conn = self.conn.lock().map_err(db_error)?;
+        let tx = conn.transaction().map_err(db_error)?;
+        for (probe, source) in sources {
+            let changed = tx
+                .execute(
+                    "UPDATE probes SET source=?2 WHERE id=?1",
+                    params![probe.id, serde_json::to_string(source).map_err(db_error)?],
+                )
+                .map_err(db_error)?;
+            if changed != 1 {
+                return Err(db_error("Source disappeared during refresh"));
+            }
+        }
+        if let Some((id, value)) = document {
+            tx.execute(
+                "INSERT OR REPLACE INTO documents VALUES (?1,?2)",
+                params![id, serde_json::to_string(value).map_err(db_error)?],
+            )
+            .map_err(db_error)?;
+        }
+        tx.commit().map_err(db_error)
+    }
     pub fn save_task(&self, task: &Task) -> Result<(), Fault> {
         self.conn
             .lock()

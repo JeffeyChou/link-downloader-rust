@@ -27,7 +27,7 @@ cargo build --locked -p dl-cli
 ./scripts/build-dl.sh
 ```
 
-本机验证工具链为 Rust 1.99.1。workspace 声明语言最低版本 1.88，但尚未对该最低版本及所有目标平台做构建验证。首次 Cargo 构建会获取 Rust 依赖和编译 bundled SQLite。**执行原生 HTTP 下载不需要 Go、Python、yt-dlp 或 ffmpeg。**
+本机验证工具链为 Rust 1.99.1。workspace 最低版本已提高至 1.89（锁定的 uuid 依赖要求 1.89），但尚未对该最低版本及所有目标平台做构建验证。首次 Cargo 构建会获取 Rust 依赖和编译 bundled SQLite。**执行原生 HTTP 下载不需要 Go、Python、yt-dlp 或 ffmpeg。**
 
 ## 当前可运行的工具
 

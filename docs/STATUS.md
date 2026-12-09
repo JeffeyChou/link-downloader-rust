@@ -78,3 +78,15 @@ A completed code path is not a verified real-site integration. Keep mock/offline
 real executable tests, network site tests and platform tests separately recorded.
 No autonomous package installation in the CLI. No embedded agent. No third-party
 upstream source import without checking the exact revision's license.
+
+## Explicit recovery milestone
+
+- `source.replace` verifies external refreshed URLs for unfinished native tasks.
+- `source.refresh`/`dl refresh` re-extracts the exact HTTP media variant, validates
+  retained children and commits private recipe/source changes atomically.
+- Refresh never implicitly downloads, changes quality or discards checkpoints.
+  No automatic refresh loop, cross-origin reuse or unverified byte append.
+- 31 Rust tests pass, including source replacement and media parent/child refresh
+  followed by resume. HLS playlist-level refresh remains unsupported.
+- Dependency metadata exposed uuid's Rust 1.89 requirement; the workspace minimum
+  was corrected to 1.89. Actual minimum-toolchain builds are still pending.

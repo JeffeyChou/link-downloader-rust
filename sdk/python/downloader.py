@@ -71,3 +71,9 @@ class Client:
 
     def resume(self, task_id: str):
         return self.call("resume", id=task_id)
+
+    def refresh(self, task_id: str):
+        return self.call("source.refresh", id=task_id)
+
+    def replace_source(self, task_id: str, source: dict):
+        return self.call("source.replace", id=task_id, source=source)

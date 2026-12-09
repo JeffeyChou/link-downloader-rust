@@ -26,6 +26,8 @@ pub fn describe() -> Value {
       "plan.get":{"required":["id"],"effect":"read saved plan"},
       "execute":{"required":["id"],"effect":"execute or resume same plan's bound task"},
       "source.register":{"alias_of":"probe"},
+      "source.replace":{"required":["id","url OR source"],"effect":"verify and atomically replace an unfinished HTTP task source; no payload transfer"},
+      "source.refresh":{"required":["id"],"effect":"re-extract exact HTTP media variant and verify retained input validators; no payload transfer"},
       "workspace.init":{"required":["path"],"effect":"create SDK/docs workspace; never overwrite or execute it"},
       "resume":{"required":["id"],"effect":"resume same task; revalidate origin and output"},
       "task":{"required":["id"],"effect":"read persisted snapshot"},
@@ -95,6 +97,17 @@ pub async fn call(
             let id = id_from(&mut object)?;
             empty(object)?;
             Ok(json!(engine.preview(&id, cancel).await?))
+        }
+        "source.replace" => {
+            let id = id_from(&mut object)?;
+            let source = source_from(&mut object)?;
+            empty(object)?;
+            Ok(json!(engine.replace_source(&id, source, cancel).await?))
+        }
+        "source.refresh" => {
+            let id = id_from(&mut object)?;
+            empty(object)?;
+            Ok(json!(engine.refresh_source(&id, cancel).await?))
         }
         "collection.register" => {
             let title = object

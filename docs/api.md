@@ -79,3 +79,22 @@ probe = client.call("source.register", source={"url":"https://example.org/file.z
 Do not log source URLs or headers. This local API is not a security sandbox;
 network targets, credentials and filesystem destinations still require user
 permission from the external host. Generated workspaces do not run themselves.
+
+### Explicit source recovery
+
+`source.refresh {"id":"MEDIA_TASK_ID"}` (CLI `dl refresh ID`) re-extracts the exact
+selected direct-HTTP media format, validates existing child sources and atomically
+updates private recipes. It does not transfer payloads or resume automatically.
+Follow with `resume`. No silent quality or format substitution occurs.
+
+`source.replace {"id":"HTTP_TASK_ID","source":{"url":"NEW_SIGNED_URL","headers":{}}}`
+lets an external resolver replace an unfinished native task's source. Its output
+path, task/child IDs and byte checkpoints remain unchanged. It also works on a
+native fragment child when an external resolver knows its new URL.
+
+Both operations retain origin/path/non-signature query identity and compare size,
+range support and validators. Retained bytes require an unchanged **strong ETag**.
+Only a bounded list of recognized signature/expiry query parameters may change.
+Changed resource identity/validators or missing strong validators require a new
+task, not blind append. HTTP validators are server assertions, not cryptographic
+source authenticity. Refreshing a whole HLS playlist is deliberately unsupported.

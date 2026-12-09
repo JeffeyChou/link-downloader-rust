@@ -182,3 +182,41 @@ async fn real_ffmpeg_stream_copy_merge() {
     assert!(streams.iter().any(|s| s["codec_type"] == "video"));
     assert!(streams.iter().any(|s| s["codec_type"] == "audio"));
 }
+
+#[tokio::test]
+async fn media_refresh_retains_exact_variant_and_child() {
+    let page = Fixture::new(Mode::Html, 20, false);
+    let bytes = Fixture::new(Mode::Ranges, 5 << 20, true);
+    let dir = TempDir::new().unwrap();
+    let metadata = |url: String| json!({"title":"Refresh","formats":[{"format_id":"18","url":url,"protocol":"http","ext":"mp4","vcodec":"avc","acodec":"aac","height":360,"filesize":5<<20}]});
+    let engine = Engine::open_with_tools(
+        dir.path().join("state"),
+        tool(&dir, metadata(bytes.url.clone())),
+    )
+    .unwrap();
+    let probe = engine
+        .probe(page.source(), CancellationToken::new())
+        .await
+        .unwrap();
+    let token = CancellationToken::new();
+    let stop = token.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        stop.cancel();
+    });
+    let error = engine
+        .download_probe(&probe.id, options(&dir), token)
+        .await
+        .unwrap_err();
+    let id = error.task_id.clone().unwrap();
+    let before = engine.task(&id).unwrap();
+    tool(&dir, metadata(format!("{}?token=rotated", bytes.url)));
+    let refreshed = engine
+        .refresh_source(&id, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(refreshed.variant, before.variant);
+    assert_eq!(refreshed.children, before.children);
+    let done = engine.resume(&id, CancellationToken::new()).await.unwrap();
+    assert_eq!(std::fs::read(done.path).unwrap(), *bytes.data);
+}

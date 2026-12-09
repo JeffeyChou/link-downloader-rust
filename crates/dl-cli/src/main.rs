@@ -69,6 +69,9 @@ enum Command {
     Resume {
         id: String,
     },
+    Refresh {
+        id: String,
+    },
     Task {
         id: String,
     },
@@ -219,6 +222,7 @@ async fn run(cli: Cli, cancel: CancellationToken) -> Result<Value, Fault> {
             command: Workspace::Init { directory },
         } => engine.init_workspace(&directory),
         Command::Resume { id } => Ok(json!(engine.resume(&id, cancel).await?)),
+        Command::Refresh { id } => Ok(json!(engine.refresh_source(&id, cancel).await?)),
         Command::Task { id } => Ok(json!(engine.task(&id)?)),
         Command::Tasks => Ok(json!(engine.tasks()?)),
         Command::Doctor => {
