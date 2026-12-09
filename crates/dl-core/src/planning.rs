@@ -44,7 +44,11 @@ impl Engine {
             if selected.estimated {
                 notes.push("Size is an estimate; transfer enforces an actual-byte cap".into());
             }
-            notes.push("Retained tracks plus final output can use roughly twice the content budget on disk".into());
+            notes.push(if selected.transport == "hls" {
+                "Retained fragments, assembly and final output can use roughly three times the content budget on disk"
+            } else {
+                "Retained tracks plus final output can use roughly twice the content budget on disk"
+            }.into());
             selected.size
         };
         if size.is_some_and(|s| s > options.max_bytes) {

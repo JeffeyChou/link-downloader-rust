@@ -9,8 +9,8 @@
 - 程序是 tool，不是 agent；没有模型调用、聊天、推理循环或自主安装工具。
 - `download(url)` 包含普通任务的完整业务流程。公开细粒度接口是给外部程序组合使用，不要求 agent 每次手工编排。
 - yt-dlp 已作为可选独立元数据解析程序接入，不导入旧 Python 模块。这个选择不等于“整个生态没有 Python”；使用该兼容路径仍涉及 yt-dlp 自身的运行时。
-- ffmpeg 保留为独立媒体处理组件；Gopeed 通过协议接入，不把旧 Go 核心嵌入 Rust。
-- 当前支持原生 HTTP(S)、可选 yt-dlp 解析后的 HTTP 媒体轨道、ffmpeg 无损合并和显式合集展开。媒体边界见 [`media.md`](media.md)，没有宣称站点功能已与 link-downloader 2.7 对齐。
+- ffmpeg 保留为独立媒体处理组件；Gopeed 计划通过协议接入（尚未完成），不把旧 Go 核心嵌入 Rust。
+- 当前支持原生 HTTP(S)、可选 yt-dlp 解析后的 HTTP 媒体轨道、有限未加密 HLS、ffmpeg 无损合并、显式合集和共享预算批次。媒体边界见 [`media.md`](media.md)，没有宣称站点功能已与 link-downloader 2.7 对齐。
 
 ## 目录与构建
 
@@ -59,7 +59,7 @@ printf '%s' '{"url":"https://example.org/file.zip","output":"./downloads"}' \
   | ./dl api call download --input -
 ```
 
-接口操作：
+基础接口如下；完整的计划、批次、预览、恢复和工作区接口见 `dl api describe` 与 [`api.md`](api.md)：
 
 | 操作 | 输入 | 含义 |
 | --- | --- | --- |
@@ -87,11 +87,11 @@ printf '%s' '{"url":"https://example.org/file.zip","output":"./downloads"}' \
 
 URL/认证头只存在私有 SQLite 中，不包含在公共 probe/task 结果里。Header 中的 Host、Range、If-Range、Content-Length、Accept-Encoding 由传输层控制，不允许外部覆盖。网络错误去除请求 URL，日志不要额外打印完整输入。
 
-Rust library 直接公开 `Engine::download/probe/download_probe/resume/task/tasks`，与 CLI 使用同一实现。这里只是可调用的工具接口，没有所谓“内置 agent 组合”。其它语言可使用 JSON 接口，未来 SDK 也应当只是此协议的薄封装。
+Rust library 直接公开 `Engine::download/probe/download_probe/resume/task/tasks`，与 CLI 使用同一实现。这里只是可调用的工具接口，没有所谓“内置 agent 组合”。其它语言可使用 JSON 接口；已提供 Python 薄 SDK 和独立工作区生成，不复制业务实现。
 
 ## 原生传输和状态语义
 
-- 默认最大文件内容 1 GiB，连接数 8（允许 1..32）。当前一次工具调用一个文件，不暗中遍历合集/目录。
+- 默认最大文件内容 1 GiB，连接数 8（允许 1..32）。普通 download 调用生成一个最终文件；显式 batch 接口处理选中的多个文件，不暗中遍历合集/目录。
 - 使用 Range GET 探测；只有合法的 206 / Content-Range 才启用并发，不信任单独的 Accept-Ranges。
 - 已知长度按互不重叠的区间并行传输。目前是静态分区，尚未实现动态拆分和慢连接接管，不宣称性能已达到 Gopeed/PanDL 水平。
 - 每段使用独立文件句柄和有界网络块；不在内存中保存整个下载文件。
@@ -99,12 +99,12 @@ Rust library 直接公开 `Engine::download/probe/download_probe/resume/task/tas
 - 支持 strong ETag 或 Last-Modified 的来源可断点续传；来源变更或 Range 返回不匹配时拒绝追加，避免混合不同资源。
 - 无验证器或不支持 Range 的来源恢复时从头读取，不假装能安全按字节续传。缺失或缩短的暂存文件不会被当作完整结果。
 - 网络错误/提前 EOF 在可验证 Range 路径内最多三次尝试；每次只接续已保存字节。429 不盲目重试；自动 Retry-After 调度尚未接入。
-- Ctrl+C 会取消并等待分段保存检查点。新进程可用 task ID 恢复。硬崩溃后数据库里的 downloading 是快照，不代表当前仍有后台进程。
+- Ctrl+C 或 Unix SIGTERM 会取消并等待分段保存检查点。新进程可用 task ID 恢复。硬崩溃后数据库里的 downloading 是快照，不代表当前仍有后台进程。
 - 成品使用同目录暂存文件 + 不覆盖已有目标的 hard-link 发布。文件系统需要支持本地 hard link；失败保留暂存与状态，不退回不安全覆盖。
 - 本地流式计算 SHA-256，记录在 artifact 中；它用于后续本地变更检查，**不等于源站提供的真实性/完整性校验**。
 - 文件已完成后重复 resume 会检查产物 hash，不重复网络下载。重复调用 download(url) 是新任务；若同名文件存在会阻止覆盖。目前还没有通用请求幂等键。
 
-预算限制的是本次文件的内容大小，不是包括 TLS、元数据和重试在内的总网络流量。未知长度流在写盘前检查每个网络块，超限块不写入；网络栈可能已收取这部分字节。输出目标压缩体积、整批预算及视频轨道合计策略仍需在媒体计划层实现。
+预算限制的是本次文件的内容大小，不是包括 TLS、元数据和重试在内的总网络流量。未知长度流在写盘前检查每个网络块，超限块不写入；网络栈可能已收取这部分字节。媒体输入轨道共享一个预算，显式批次共享整批实际字节预算。ffmpeg 输出目前是完成后检查预算，因此中间磁盘占用可能更大；输出目标压缩体积策略尚未实现。
 
 ## 状态隔离与边界
 
@@ -112,7 +112,7 @@ Rust library 直接公开 `Engine::download/probe/download_probe/resume/task/tas
 
 SQLite 是 Rust 核心唯一业务状态库，不再同时维护 Go/Python 两套队列。文件下载到用户输出目录，暂存名为 `.dl-TASK_ID.part`。
 
-- 数据目录在 Unix 设为 0700，数据库初建为 0600；Windows 目录 ACL 尚需发行前审查。
+- 数据目录在 Unix 设为 0700，数据库及新产物为 0600。ffmpeg 在 0700 的任务暂存目录内输出，再检查权限并发布；Windows ACL 尚需发行前审查。
 - OS 文件锁防止多个进程同时修改传输状态，退出后由 OS 释放；任务查询读取数据库快照。
 - 不迁移、不覆盖旧 Go/Python 的账户、状态和下载文件。
 - JSON 操作是本地用户级入口，不是对公网开放的服务器，也不是安全沙箱。网络目标和凭据使用仍由外部宿主的用户授权约束。
@@ -120,7 +120,7 @@ SQLite 是 Rust 核心唯一业务状态库，不再同时维护 Go/Python 两�
 
 ## 下一阶段（尚未实现）
 
-1. 已接入独立 yt-dlp、画质选择、HTTP 分离轨道及 ffmpeg 合并；下一步是分段媒体传输、来源过期刷新和更全面的预算规划。
+1. 已接入有限 HLS 和显式 HTTP 签名源刷新；DASH、加密/字节范围/直播 HLS、整份 HLS 列表刷新及压缩策略待补。
 2. 已接入 Rust 图片 TUI、核心预览缓存、显式批量选择与总预算；原生终端图片协议和缓存回收待补。
 3. 逐个移植常用站点、图文、B站列表、网盘、Telegram、BT 适配器；不直接调用旧 CLI。
 4. 以公开协议实现 Gopeed 薄扩展，复用 GUI 勾选，不嵌入旧 Go 业务核心。

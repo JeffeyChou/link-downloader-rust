@@ -96,6 +96,15 @@ class SDKTests(unittest.TestCase):
         self.assertEqual(caught.exception.error["code"], "INVALID_ARGUMENT")
         self.assertNotIn(self.url, json.dumps(caught.exception.result))
 
+    def test_workspace_resolves_relative_state_at_creation(self):
+        result = subprocess.run([self.client.binary, "workspace", "init", "workspace", "--data", "relative-state"], cwd=self.directory, capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(result.stdout)["status"], "ok")
+        env = json.loads((self.directory / "workspace/environment.json").read_text())
+        self.assertTrue(Path(env["data"]).is_absolute())
+        self.assertEqual(Path(env["data"]).resolve(), (self.directory / "relative-state").resolve())
+        Client.from_workspace(self.directory / "workspace").probe(self.url)
+        self.assertFalse((self.directory / "workspace/relative-state").exists())
+
     def test_workspace_sdk_and_example(self):
         directory = self.directory / "workspace"
         self.client.call("workspace.init", path=str(directory))

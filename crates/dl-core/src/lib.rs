@@ -216,6 +216,21 @@ impl Engine {
         self.resume_native(task, cancel).await
     }
     async fn resume_native(&self, task: Task, cancel: CancellationToken) -> Result<Task, Fault> {
+        let id = task.id.clone();
+        let probe = task.probe_id.clone();
+        self.resume_native_inner(task, cancel)
+            .await
+            .map_err(|mut fault| {
+                fault.task_id.get_or_insert(id);
+                fault.probe_id.get_or_insert(probe);
+                fault
+            })
+    }
+    async fn resume_native_inner(
+        &self,
+        task: Task,
+        cancel: CancellationToken,
+    ) -> Result<Task, Fault> {
         if matches!(task.status, Status::Completed) {
             for artifact in &task.artifacts {
                 let (size, digest) = hash(&artifact.path).await?;

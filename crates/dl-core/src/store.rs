@@ -24,6 +24,8 @@ fn db_error(e: impl ToString) -> Fault {
 
 impl Store {
     pub fn open(home: &Path) -> Result<Self, Fault> {
+        let absolute = std::path::absolute(home).map_err(|e| Fault::io("state", e))?;
+        let home = absolute.as_path();
         std::fs::create_dir_all(home).map_err(|e| Fault::io("state", e))?;
         #[cfg(unix)]
         {
