@@ -35,6 +35,8 @@ impl Default for Tools {
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Recipe {
     pub variants: BTreeMap<String, Vec<Source>>,
+    #[serde(default)]
+    pub protocols: BTreeMap<String, Vec<String>>,
     pub entries: BTreeMap<String, Source>,
     pub thumbnail: Option<Source>,
 }
@@ -175,6 +177,7 @@ pub(crate) fn parse(value: &Value, original: &Source) -> Result<(Probe, Recipe),
     };
     let mut recipe = Recipe {
         variants: BTreeMap::new(),
+        protocols: BTreeMap::new(),
         entries: BTreeMap::new(),
         thumbnail: string(value, "thumbnail").map(|url| Source {
             url: url.into(),
@@ -310,12 +313,30 @@ pub(crate) fn parse(value: &Value, original: &Source) -> Result<(Probe, Recipe),
                 .any(|s| s.get("filesize").and_then(Value::as_u64).is_none()),
             audio_only,
             native_http: streams.iter().all(|s| native(s)),
+            transport: if streams.iter().all(|s| native(s)) {
+                "http"
+            } else if streams
+                .iter()
+                .all(|s| native(s) || matches!(string(s, "protocol"), Some("m3u8" | "m3u8_native")))
+            {
+                "hls"
+            } else {
+                "unsupported"
+            }
+            .into(),
         };
         let sources: Vec<_> = streams
             .iter()
             .enumerate()
             .filter_map(|(i, s)| source(s, value, format!("track-{i}.{}", extension(s))))
             .collect();
+        recipe.protocols.insert(
+            id.clone(),
+            streams
+                .iter()
+                .map(|s| string(s, "protocol").unwrap_or("http").to_owned())
+                .collect(),
+        );
         recipe.variants.insert(id, sources);
         probe.variants.push(public);
     }
@@ -348,13 +369,13 @@ pub fn select<'a>(probe: &'a Probe, options: &Options) -> Result<&'a Variant, Fa
         let mut candidates: Vec<_> = probe
             .variants
             .iter()
-            .filter(|v| v.audio_only == audio && v.height.unwrap_or(0) <= ceiling && v.native_http)
+            .filter(|v| v.audio_only == audio && v.height.unwrap_or(0) <= ceiling && v.supported())
             .collect();
         if candidates.is_empty() {
             return Err(Fault::new(
                 "NO_SUITABLE_VARIANT",
                 "policy",
-                "No native HTTP format matches the quality preset; inspect variants or use an external resolver",
+                "No supported format matches the quality preset; inspect variants or use an external resolver",
             ));
         }
         candidates.sort_by_key(|v| (v.height.unwrap_or(0), v.size.unwrap_or(0)));
@@ -368,11 +389,11 @@ pub fn select<'a>(probe: &'a Probe, options: &Options) -> Result<&'a Variant, Fa
             .copied()
             .unwrap_or(candidates[0])
     };
-    if !selected.native_http {
+    if !selected.supported() {
         return Err(Fault::new(
             "UNSUPPORTED_TRANSPORT",
             "policy",
-            "Selected format uses a segmented transport; this adapter currently transfers direct HTTP tracks only",
+            "Selected transport is not implemented; HTTP tracks and finite unencrypted HLS are supported",
         ));
     }
     if selected.size.is_none() && !options.allow_unknown {
@@ -406,8 +427,7 @@ pub(crate) async fn merge(
         "-n".into(),
     ];
     for input in inputs {
-        args.push("-i".into());
-        args.push(input.into());
+        local_input(&mut args, input);
     }
     args.extend([
         "-map".into(),
@@ -434,6 +454,64 @@ pub(crate) async fn merge(
     if !result.success {
         return Err(
             Fault::new("MERGE_FAILED", "merge", "ffmpeg stream-copy merge failed")
+                .cause(process::diagnostic(&result.stderr, &[])),
+        );
+    }
+    Ok(())
+}
+fn local_input(args: &mut Vec<OsString>, path: &Path) {
+    args.extend([
+        "-protocol_whitelist".into(),
+        "file,pipe".into(),
+        "-format_whitelist".into(),
+        "mov,matroska,mpegts,aac,mp3,ogg,flac".into(),
+        "-i".into(),
+        path.into(),
+    ]);
+}
+pub(crate) async fn remux(
+    tools: &Tools,
+    input: &Path,
+    output: &Path,
+    extension: &str,
+    cancel: &CancellationToken,
+) -> Result<(), Fault> {
+    let container = match extension {
+        "mp4" => "mp4",
+        "m4a" => "ipod",
+        "webm" => "webm",
+        "mp3" => "mp3",
+        "opus" => "opus",
+        _ => "matroska",
+    };
+    let mut args: Vec<OsString> = vec![
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-nostdin".into(),
+        "-n".into(),
+    ];
+    local_input(&mut args, input);
+    args.extend([
+        "-map".into(),
+        "0".into(),
+        "-c".into(),
+        "copy".into(),
+        "-f".into(),
+        container.into(),
+        output.into(),
+    ]);
+    let result = process::run(
+        tools.ffmpeg.as_os_str(),
+        &args,
+        b"",
+        cancel,
+        Duration::from_secs(1800),
+    )
+    .await?;
+    if !result.success {
+        return Err(
+            Fault::new("MERGE_FAILED", "remux", "ffmpeg stream-copy remux failed")
                 .cause(process::diagnostic(&result.stderr, &[])),
         );
     }

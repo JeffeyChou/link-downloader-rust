@@ -52,6 +52,7 @@ impl Engine {
             &media::Recipe {
                 entries: private,
                 variants: BTreeMap::new(),
+                protocols: BTreeMap::new(),
                 thumbnail,
             },
         )?;

@@ -235,7 +235,7 @@ fn draw(frame: &mut ratatui::Frame, state: &State, busy: bool) {
                 .map(|v| {
                     ListItem::new(format!(
                         "{} {} · {}",
-                        if v.native_http { " " } else { "!" },
+                        if v.supported() { " " } else { "!" },
                         clean(&v.label),
                         v.size
                             .map(|n| format!("{n} bytes"))

@@ -52,6 +52,13 @@ pub struct Variant {
     pub estimated: bool,
     pub audio_only: bool,
     pub native_http: bool,
+    #[serde(default)]
+    pub transport: String,
+}
+impl Variant {
+    pub fn supported(&self) -> bool {
+        self.native_http || self.transport == "hls"
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entry {

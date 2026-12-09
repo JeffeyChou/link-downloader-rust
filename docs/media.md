@@ -33,9 +33,20 @@ export DL_FFMPEG=/path/to/ffmpeg
   automatic garbage collection is not implemented yet.
 - Collections expose at most 200 entries and require explicit selection. Empty
   selection never means download all. Continuation beyond 200 is not implemented.
-- DRM, live streams and non-HTTP segmented formats are not silently downloaded.
-  HLS/DASH transfer is not connected yet, although the extractor may advertise
-  those formats as `native_http:false`.
+- DRM and live streams are not silently downloaded. Finite unencrypted HLS media
+  playlists are now downloaded natively: each fragment is a regular Rust child
+  task, then local TS/fMP4 assembly is remuxed by ffmpeg without re-encoding.
+- HLS requires ENDLIST, at most 4096 fragments and a manifest no larger than 2 MiB.
+  One non-byte-ranged fMP4 initialization section is supported. Encrypted HLS,
+  byte ranges, gaps/discontinuities, live/low-latency streams and DASH are rejected
+  explicitly before fragment transfer. Resolve a concrete media playlist, not a
+  master playlist. These boundaries are not described as full HLS compliance.
+- `transport` distinguishes http/hls/unsupported; `native_http:false` alone does
+  not mean unsupported. HLS assembly can temporarily use about three times the
+  content size on disk. Fragment and completed-artifact state is retained.
+- ffmpeg receives only local files and an input format/protocol allowlist, so a
+  downloaded playlist cannot silently make ffmpeg fetch additional network URLs.
+  This reduces exposure but is not a general subprocess sandbox.
 
 Subprocesses have bounded JSON/log output, timeouts and cancellation. Unix uses a
 fresh process group and kills that group on cancellation; Windows uses taskkill

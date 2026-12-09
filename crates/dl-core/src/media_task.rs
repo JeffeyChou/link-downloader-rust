@@ -72,11 +72,28 @@ impl Engine {
         }
     }
     async fn media_tracks(&self, task: &mut Task, cancel: &CancellationToken) -> Result<(), Fault> {
+        let probe = self.saved_probe(&task.probe_id)?;
+        if probe
+            .variants
+            .iter()
+            .any(|v| Some(v.id.as_str()) == task.variant.as_deref() && v.transport == "hls")
+        {
+            return self.hls_tracks(task, cancel).await;
+        }
         let recipe: media::Recipe = self.store.document(&format!("media:{}", task.probe_id))?;
         let sources = recipe
             .variants
             .get(task.variant.as_deref().unwrap_or_default())
             .ok_or_else(|| Fault::new("STATE_ERROR", "media", "Saved variant recipe is missing"))?;
+        let inputs = self.acquire_inputs(task, sources, cancel).await?;
+        self.finish_media(task, &inputs, false, cancel).await
+    }
+    pub(crate) async fn acquire_inputs(
+        &self,
+        task: &mut Task,
+        sources: &[crate::model::Source],
+        cancel: &CancellationToken,
+    ) -> Result<Vec<std::path::PathBuf>, Fault> {
         let mut remaining = task.options.max_bytes;
         let mut inputs = vec![];
         task.status = Status::Downloading;
@@ -120,6 +137,15 @@ impl Engine {
             })?;
             inputs.push(artifact.path.clone());
         }
+        Ok(inputs)
+    }
+    pub(crate) async fn finish_media(
+        &self,
+        task: &mut Task,
+        inputs: &[std::path::PathBuf],
+        remux: bool,
+        cancel: &CancellationToken,
+    ) -> Result<(), Fault> {
         if inputs.is_empty() || inputs.len() > 2 {
             return Err(Fault::new(
                 "STATE_ERROR",
@@ -141,14 +167,26 @@ impl Engine {
                 .await
                 .map_err(|e| Fault::io("merge", e))?;
         }
-        if inputs.len() == 1 {
+        if inputs.len() == 1 && remux {
+            media::remux(
+                &self.tools,
+                &inputs[0],
+                &partial,
+                task.path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("mp4"),
+                cancel,
+            )
+            .await?;
+        } else if inputs.len() == 1 {
             fs::copy(&inputs[0], &partial)
                 .await
                 .map_err(|e| Fault::io("merge", e))?;
         } else {
             media::merge(
                 &self.tools,
-                &inputs,
+                inputs,
                 &partial,
                 task.path
                     .extension()

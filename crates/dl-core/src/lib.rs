@@ -3,6 +3,7 @@
 pub mod api;
 pub mod batch;
 mod collection;
+mod hls;
 mod http;
 pub mod media;
 mod media_task;
@@ -498,10 +499,10 @@ pub fn capabilities() -> serde_json::Value {
     serde_json::json!({
      "implementation":"rust-native", "schema_version":model::SCHEMA_VERSION,
      "operations":api::describe()["operations"].as_object().map(|ops|ops.keys().cloned().collect::<Vec<_>>()).unwrap_or_default(),
-     "native":["http","https","parallel_ranges","sqlite_checkpoints","source_validators","sha256","structured_errors"],
+     "native":["http","https","parallel_ranges","sqlite_checkpoints","source_validators","sha256","structured_errors","finite_unencrypted_hls"],
      "external_processes_required":[],
      "optional":{"yt-dlp":"metadata, bounded collections and direct HTTP media tracks","ffmpeg":"stream-copy merge; no re-encoding"},
-     "not_yet_connected":["segmented HLS/DASH transfer","cloud drives","Telegram","BitTorrent","native Kitty/iTerm2/Sixel protocols","Gopeed extension"],
+     "not_yet_connected":["DASH, encrypted/byterange/live HLS","cloud drives","Telegram","BitTorrent","native Kitty/iTerm2/Sixel protocols","Gopeed extension"],
      "agent":false,"default_max_bytes":model::DEFAULT_BUDGET,
      "preview":{"formats":["png","jpeg","gif","webp"],"max_encoded_bytes":8388608,"max_dimension":8192,"tui":"ANSI half-block / plain-character fallback"},
      "docs":["docs/rust-core.md"]

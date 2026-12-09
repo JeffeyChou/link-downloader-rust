@@ -49,6 +49,21 @@
   of truncating responses on WouldBlock. Earlier transient fixture failures were
   investigated rather than accepted as flaky test passes.
 
+## Native HLS milestone
+
+- Finite unencrypted TS/fMP4 HLS media playlists use the same Rust fragment tasks,
+  checkpoints, shared budgets and local artifact verification as HTTP files.
+- Immutable manifest recipes are retained for resume. Unsupported encryption,
+  byte ranges, changing initialization, discontinuities and live inputs fail early.
+- Local ffmpeg inputs are restricted by protocol and format allowlists.
+- 28 Rust tests pass. Two opt-in real-executable tests generate local TS and fMP4
+  HLS with ffmpeg, resolve through actual yt-dlp, download with Rust, remux, check
+  duration + audio/video tracks via ffprobe and verify idempotent resume.
+- Gopeed investigation: v2.0.0 HTTP fetcher has a 30s response-header timeout and
+  15s body-read timeout. A complete-first materialization bridge is insufficient
+  for large media. Do not ship/advertise it as a working general extension. The
+  extension lifecycle/streaming decision still needs a correct implementation.
+
 ## Work order
 
 1. Media metadata/quality planning, optional standalone yt-dlp and ffmpeg, cancellation and native HTTP tracks.

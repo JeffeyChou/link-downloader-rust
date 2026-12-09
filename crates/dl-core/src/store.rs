@@ -1,6 +1,6 @@
 use crate::model::{Fault, Probe, Segment, Source, Task};
 use fs2::FileExt;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use std::{
     fs::{File, OpenOptions},
     path::{Path, PathBuf},
@@ -72,6 +72,20 @@ impl Store {
             .query_row("SELECT body FROM documents WHERE id=?1", [id], |r| r.get(0))
             .map_err(db_error)?;
         serde_json::from_str(&body).map_err(db_error)
+    }
+    pub fn optional_document<T: serde::de::DeserializeOwned>(
+        &self,
+        id: &str,
+    ) -> Result<Option<T>, Fault> {
+        let body: Option<String> = self
+            .conn
+            .lock()
+            .map_err(db_error)?
+            .query_row("SELECT body FROM documents WHERE id=?1", [id], |r| r.get(0))
+            .optional()
+            .map_err(db_error)?;
+        body.map(|body| serde_json::from_str(&body).map_err(db_error))
+            .transpose()
     }
     pub fn lock(&self) -> Result<Guard, Fault> {
         let file = OpenOptions::new()
