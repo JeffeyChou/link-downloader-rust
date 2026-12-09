@@ -1,0 +1,11 @@
+{
+  "discovery": "Media-site acceptance, anonymous and without imported cookies. Obscura confirmed YouTube and Bilibili titles and the Douyin modal title. XHS public extractor test URL and existing WeChat sample were attempted in Obscura but could not be content-verified; those limitations must accompany results.",
+  "cases": [
+    {"id":"youtube_site", "kind":"video", "page":"https://www.youtube.com/watch?v=aqz-KE-bpKQ", "url":"https://www.youtube.com/watch?v=aqz-KE-bpKQ", "discovery":"Obscura title confirmed; already downloaded in public-acceptance-01/youtube.json"},
+    {"id":"bilibili_site", "kind":"video", "page":"https://search.bilibili.com/all?keyword=Big%20Buck%20Bunny", "url":"https://www.bilibili.com/video/BV1Ctad6VEg5/", "discovery":"Obscura search result and video detail page confirmed: Big Buck Bunny - Official Blender Foundation Short Film, uploader ToonVeres"},
+    {"id":"douyin_modal", "kind":"video", "page":"https://www.douyin.com/jingxuan?modal_id=7715349793358335251", "url":"https://www.douyin.com/jingxuan?modal_id=7715349793358335251", "discovery":"Existing vdl README public example; Obscura rendered author 小Lin说 and title 全球怎么同时陷入国债危机了？; anonymous video player did not play"},
+    {"id":"douyin_video", "kind":"video", "page":"https://www.douyin.com/jingxuan?modal_id=7715349793358335251", "url":"https://www.douyin.com/video/7715349793358335251", "discovery":"Canonical video route for the same browser-confirmed aweme ID; not a second independent post"},
+    {"id":"xiaohongshu_video", "kind":"video", "page":"https://www.xiaohongshu.com/explore/6411cf99000000001300b6d9", "url":"https://www.xiaohongshu.com/explore/6411cf99000000001300b6d9", "discovery":"Public yt-dlp 2026.12.6 extractor test URL, 香妃蛋糕. Obscura network error; validity/current share token NOT confirmed. No fresh image-post sample obtained."},
+    {"id":"wechat_sph", "kind":"video", "page":"https://channels.weixin.qq.com/finder-preview/pages/sph?id=ADnxhdolX4", "url":"https://weixin.qq.com/sph/ADnxhdolX4", "discovery":"Existing vdl README sample. Obscura short-link network error; long-link page title 视频号 with empty visible body. Content validity NOT confirmed."}
+  ]
+}

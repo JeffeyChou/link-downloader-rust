@@ -1,0 +1,17 @@
+{
+  "discovery": "Download links obtained with Obscura browser navigation and DOM/link extraction; public samples or openly distributed works. No cookies or accounts imported.",
+  "cases": [
+    {"id":"epub", "kind":"epub", "page":"https://www.gutenberg.org/ebooks/11", "url":"https://www.gutenberg.org/ebooks/11.epub3.images"},
+    {"id":"zip", "kind":"zip", "page":"https://www.gutenberg.org/ebooks/11", "url":"https://www.gutenberg.org/cache/epub/11/pg11-h.zip"},
+    {"id":"pdf", "kind":"pdf", "page":"https://samplelib.com/printer-test-page.html", "url":"https://samplelib.com/printer/printer-test-page-a4.pdf"},
+    {"id":"mp3", "kind":"audio", "page":"https://samplelib.com/sample-mp3.html", "url":"https://samplelib.com/mp3/sample-15s.mp3"},
+    {"id":"jpeg", "kind":"image", "page":"https://samplelib.com/sample-jpeg.html", "url":"https://samplelib.com/jpeg/sample-photo-1920x1080.jpg"},
+    {"id":"wikimedia", "kind":"image", "page":"https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/video", "url":"https://upload.wikimedia.org/wikipedia/commons/e/e8/Elephants_Dream_s5_both.jpg"},
+    {"id":"mp4_c1", "kind":"video", "page":"https://test-videos.co.uk/bigbuckbunny/mp4-h264", "url":"https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_20MB.mp4", "connections":1},
+    {"id":"mp4_c8", "kind":"video", "page":"https://test-videos.co.uk/bigbuckbunny/mp4-h264", "url":"https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_20MB.mp4", "connections":8},
+    {"id":"html_audio", "kind":"audio", "page":"https://samplelib.com/sample-mp3.html", "url":"https://samplelib.com/sample-mp3.html"},
+    {"id":"hls", "kind":"video", "page":"https://test-streams.mux.dev/", "url":"https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"},
+    {"id":"hls_low", "kind":"video", "page":"https://test-streams.mux.dev/", "url":"https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", "select_lowest_video":true},
+    {"id":"youtube", "kind":"video", "page":"https://www.youtube.com/watch?v=aqz-KE-bpKQ", "url":"https://www.youtube.com/watch?v=aqz-KE-bpKQ"}
+  ]
+}

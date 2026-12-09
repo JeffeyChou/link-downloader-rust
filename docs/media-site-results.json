@@ -1,0 +1,236 @@
+{
+  "schema_version": 1,
+  "scope": "Anonymous media-site samples, not site-wide success rates or original-app A/B timing",
+  "core_revision": "db206166311f6878575d181d0cb5be5ae380fada",
+  "binary_sha256": "99098b693fe11519b69c3c8e6d16c79d4bad1a4cf228e6d38ad7e5907084c233",
+  "speed_definition": "Final artifact bytes / execute wall seconds / 1048576; includes validation, sync, remux and publication",
+  "cases": [
+    {
+      "case": {
+        "id": "youtube",
+        "kind": "video",
+        "page": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+        "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+      },
+      "utc": "2026-12-09T03:58:15.489686+00:00",
+      "status": "passed",
+      "probe_seconds": 1.445778708999999,
+      "evidence": "work/public-acceptance-01/youtube.json",
+      "verification": {
+        "bytes": 51302905,
+        "sha256": "3458857cf18eec97d40b2a5b8147854086aa3daa3e16a2699282a2b7903ed9bb",
+        "local_hash_matches": true,
+        "file": "Matroska data",
+        "streams": [
+          {
+            "codec_type": "video",
+            "codec_name": "vp9",
+            "width": 854,
+            "height": 480
+          },
+          {
+            "codec_type": "audio",
+            "codec_name": "opus",
+            "sample_rate": "48000"
+          }
+        ],
+        "duration_s": 634.601
+      },
+      "execute_seconds": 1.8727778750000006,
+      "flow_seconds": 3.3273449159999977,
+      "useful_mib_per_s": 26.124968427197896,
+      "input_bytes": 51300790,
+      "observed_input_stage_seconds": 1.4489683749999998,
+      "idempotent_same_task": true,
+      "idempotent_same_hash": true
+    },
+    {
+      "case": {
+        "id": "bilibili_site",
+        "kind": "video",
+        "page": "https://search.bilibili.com/all?keyword=Big%20Buck%20Bunny",
+        "url": "https://www.bilibili.com/video/BV1Ctad6VEg5/",
+        "discovery": "Obscura search result and video detail page confirmed: Big Buck Bunny - Official Blender Foundation Short Film, uploader ToonVeres"
+      },
+      "utc": "2026-12-09T04:11:14.535336+00:00",
+      "status": "passed",
+      "probe_seconds": 3.830223208,
+      "evidence": "work/media-site-acceptance-01/bilibili_site.json",
+      "verification": {
+        "bytes": 34640451,
+        "sha256": "27b76822b944059ecbecb4bd3afe415f2713aab1c052cff3b1f54b8261233d26",
+        "local_hash_matches": true,
+        "file": "ISO Media, MP4 Base Media v1 [ISO 14496-12:2003]",
+        "streams": [
+          {
+            "codec_type": "video",
+            "codec_name": "h264",
+            "width": 852,
+            "height": 480
+          },
+          {
+            "codec_type": "audio",
+            "codec_name": "aac",
+            "sample_rate": "44100"
+          }
+        ],
+        "duration_s": 479.933
+      },
+      "execute_seconds": 8.841555708,
+      "flow_seconds": 12.680737333,
+      "useful_mib_per_s": 3.7364135360859505,
+      "input_bytes": 34322457,
+      "observed_input_stage_seconds": 7.9206203749999995,
+      "idempotent_same_task": true,
+      "idempotent_same_hash": true
+    },
+    {
+      "case": {
+        "id": "douyin_modal",
+        "kind": "video",
+        "page": "https://www.douyin.com/jingxuan?modal_id=7715349793358335251",
+        "url": "https://www.douyin.com/jingxuan?modal_id=7715349793358335251",
+        "discovery": "Existing vdl README public example; Obscura rendered author 小Lin说 and title 全球怎么同时陷入国债危机了？; anonymous video player did not play"
+      },
+      "utc": "2026-12-09T04:11:27.344785+00:00",
+      "status": "download_error",
+      "probe_seconds": 1.3769751669999994,
+      "evidence": "work/media-site-acceptance-01/douyin_modal.json",
+      "error": {
+        "error": {
+          "attempts": [
+            {
+              "component": "native-http",
+              "outcome": "This is a page or media manifest, not a direct file; an extractor is required."
+            }
+          ],
+          "batch_id": null,
+          "cause_chain": [
+            "ERROR: Unsupported URL: [redacted]"
+          ],
+          "code": "EXTRACTOR_FAILED",
+          "docs_refs": [
+            "docs/rust-core.md"
+          ],
+          "message": "yt-dlp could not resolve this source",
+          "probe_id": null,
+          "stage": "extract",
+          "task_id": null
+        },
+        "schema_version": "1",
+        "status": "failed"
+      }
+    },
+    {
+      "case": {
+        "id": "douyin_video",
+        "kind": "video",
+        "page": "https://www.douyin.com/jingxuan?modal_id=7715349793358335251",
+        "url": "https://www.douyin.com/video/7715349793358335251",
+        "discovery": "Canonical video route for the same browser-confirmed aweme ID; not a second independent post"
+      },
+      "utc": "2026-12-09T04:11:28.734755+00:00",
+      "status": "download_error",
+      "probe_seconds": 1.0519153330000002,
+      "evidence": "work/media-site-acceptance-01/douyin_video.json",
+      "error": {
+        "error": {
+          "attempts": [
+            {
+              "component": "native-http",
+              "outcome": "This is a page or media manifest, not a direct file; an extractor is required."
+            }
+          ],
+          "batch_id": null,
+          "cause_chain": [
+            "ERROR: [Douyin] 7715349793358335251: Fresh cookies (not necessarily logged in) are needed"
+          ],
+          "code": "EXTRACTOR_FAILED",
+          "docs_refs": [
+            "docs/rust-core.md"
+          ],
+          "message": "yt-dlp could not resolve this source",
+          "probe_id": null,
+          "stage": "extract",
+          "task_id": null
+        },
+        "schema_version": "1",
+        "status": "failed"
+      }
+    },
+    {
+      "case": {
+        "id": "xiaohongshu_video",
+        "kind": "video",
+        "page": "https://www.xiaohongshu.com/explore/6411cf99000000001300b6d9",
+        "url": "https://www.xiaohongshu.com/explore/6411cf99000000001300b6d9",
+        "discovery": "Public yt-dlp 2026.12.6 extractor test URL, 香妃蛋糕. Obscura network error; validity/current share token NOT confirmed. No fresh image-post sample obtained."
+      },
+      "utc": "2026-12-09T04:11:29.803353+00:00",
+      "status": "download_error",
+      "probe_seconds": 2.8491961250000006,
+      "evidence": "work/media-site-acceptance-01/xiaohongshu_video.json",
+      "error": {
+        "error": {
+          "attempts": [
+            {
+              "component": "native-http",
+              "outcome": "This is a page or media manifest, not a direct file; an extractor is required."
+            }
+          ],
+          "batch_id": null,
+          "cause_chain": [
+            "ERROR: [XiaoHongShu] 6411cf99000000001300b6d9: No video formats found!; please report this issue on [url] , filling out the appropriate issue template. Confirm you are on the latest version using yt-dlp -U"
+          ],
+          "code": "EXTRACTOR_FAILED",
+          "docs_refs": [
+            "docs/rust-core.md"
+          ],
+          "message": "yt-dlp could not resolve this source",
+          "probe_id": null,
+          "stage": "extract",
+          "task_id": null
+        },
+        "schema_version": "1",
+        "status": "failed"
+      }
+    },
+    {
+      "case": {
+        "id": "wechat_sph",
+        "kind": "video",
+        "page": "https://channels.weixin.qq.com/finder-preview/pages/sph?id=ADnxhdolX4",
+        "url": "https://weixin.qq.com/sph/ADnxhdolX4",
+        "discovery": "Existing vdl README sample. Obscura short-link network error; long-link page title 视频号 with empty visible body. Content validity NOT confirmed."
+      },
+      "utc": "2026-12-09T04:11:32.671451+00:00",
+      "status": "download_error",
+      "probe_seconds": 4.900581875,
+      "evidence": "work/media-site-acceptance-01/wechat_sph.json",
+      "error": {
+        "error": {
+          "attempts": [
+            {
+              "component": "native-http",
+              "outcome": "This is a page or media manifest, not a direct file; an extractor is required."
+            }
+          ],
+          "batch_id": null,
+          "cause_chain": [
+            "ERROR: Unsupported URL: [url]"
+          ],
+          "code": "EXTRACTOR_FAILED",
+          "docs_refs": [
+            "docs/rust-core.md"
+          ],
+          "message": "yt-dlp could not resolve this source",
+          "probe_id": null,
+          "stage": "extract",
+          "task_id": null
+        },
+        "schema_version": "1",
+        "status": "failed"
+      }
+    }
+  ]
+}

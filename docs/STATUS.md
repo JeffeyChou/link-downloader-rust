@@ -150,3 +150,19 @@ isolated loopback smoke check: queued download, explicit worker, exact output,
 no-network completed resume and event cursors. All eleven Python SDK/PTY/real-HLS
 tests also passed against release using `DL_TEST_BINARY` and `DL_TEST_MEDIA=1`.
 This is a local executable build, not a signed/distributed cross-platform package.
+
+## First real media-site acceptance
+
+Anonymous release tests now confirm one complete YouTube video and one Bilibili
+video, with independent hashes, ffprobe metadata and beginning/middle/end decode
+spot checks. This is not site-wide parity. Douyin fails for both its modal route
+and canonical route; a historical Xiaohongshu video sample fails without confirmed
+current link validity; fresh image-note acceptance remains missing. The WeChat
+Channels share route is unsupported, and the local legacy session adapter is not
+in Rust. No existing accounts were read or imported.
+
+See [media-site-acceptance.md](media-site-acceptance.md) and
+[media-site-results.json](media-site-results.json) for timings, source provenance,
+agent-interface checks and comparison with the v2.7 source (not a same-host A/B
+run of the original GUI). General file-format tests are not used as website
+coverage evidence. Raw records/artifacts remain under ignored `work/` paths.
