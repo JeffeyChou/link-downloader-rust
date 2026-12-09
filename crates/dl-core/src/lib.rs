@@ -1,12 +1,16 @@
 //! One Rust state owner and native transfer engine. No Go/Python business modules,
 //! model calls or autonomous agent loop. Frontends compose these public operations.
 pub mod api;
+pub mod batch;
+mod collection;
 mod http;
 pub mod media;
 mod media_task;
 pub mod model;
 pub mod planning;
+pub mod preview;
 mod process;
+pub mod progress;
 mod store;
 mod transfer;
 mod workspace;
@@ -192,6 +196,9 @@ impl Engine {
         })?;
         self.inspect(source, &cancel).await
     }
+    pub fn saved_probe(&self, id: &str) -> Result<Probe, Fault> {
+        self.store.probe(id).map(|(probe, _)| probe)
+    }
     pub fn tasks(&self) -> Result<Vec<Task>, Fault> {
         self.store.tasks()
     }
@@ -221,6 +228,20 @@ impl Engine {
             return Ok(task);
         }
         let (probe, source) = self.store.probe(&task.probe_id)?;
+        if task.options.max_bytes == 0
+            || probe.size.is_some_and(|size| size > task.options.max_bytes)
+        {
+            let mut fault = with_probe(
+                Fault::new(
+                    "BUDGET_EXCEEDED",
+                    "resume",
+                    "Saved source exceeds the remaining budget",
+                ),
+                &probe,
+            );
+            fault.task_id = Some(task.id);
+            return Err(fault);
+        }
         if matches!(task.status, Status::Finalizing) {
             return self.finalize(task).await;
         }
@@ -476,12 +497,13 @@ async fn hash(path: &Path) -> Result<(u64, String), Fault> {
 pub fn capabilities() -> serde_json::Value {
     serde_json::json!({
      "implementation":"rust-native", "schema_version":model::SCHEMA_VERSION,
-     "operations":["download","probe","expand","download_probe","resume","task","tasks","capabilities","doctor","source.register","plan","validate","plan.get","execute","workspace.init"],
+     "operations":api::describe()["operations"].as_object().map(|ops|ops.keys().cloned().collect::<Vec<_>>()).unwrap_or_default(),
      "native":["http","https","parallel_ranges","sqlite_checkpoints","source_validators","sha256","structured_errors"],
      "external_processes_required":[],
      "optional":{"yt-dlp":"metadata, bounded collections and direct HTTP media tracks","ffmpeg":"stream-copy merge; no re-encoding"},
-     "not_yet_connected":["segmented HLS/DASH transfer","cloud drives","Telegram","BitTorrent","image TUI","Gopeed extension"],
+     "not_yet_connected":["segmented HLS/DASH transfer","cloud drives","Telegram","BitTorrent","native Kitty/iTerm2/Sixel protocols","Gopeed extension"],
      "agent":false,"default_max_bytes":model::DEFAULT_BUDGET,
+     "preview":{"formats":["png","jpeg","gif","webp"],"max_encoded_bytes":8388608,"max_dimension":8192,"tui":"ANSI half-block / plain-character fallback"},
      "docs":["docs/rust-core.md"]
     })
 }

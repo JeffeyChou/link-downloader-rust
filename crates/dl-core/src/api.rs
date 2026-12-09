@@ -14,6 +14,12 @@ pub fn describe() -> Value {
       "probe":{"required":["url OR source"],"effect":"metadata probe; persists private source"},
       "download_probe":{"required":["id"],"optional":["output","max_bytes","connections","allow_unknown","quality","variant"],"effect":"execute selected probe"},
       "expand":{"required":["id","entry"],"effect":"resolve one selected collection entry"},
+      "probe.get":{"required":["id"],"effect":"read public metadata"},
+      "preview":{"required":["id"],"effect":"fetch bounded image thumbnail; return private local cache path"},
+      "collection.register":{"required":["title","sources"],"effect":"register an explicitly resolved file/image collection"},
+      "batch.plan":{"required":["ids"],"options_schema":"options","effect":"plan explicit selection under a shared budget"},
+      "batch.get":{"required":["id"],"effect":"read current batch/plan bindings"},
+      "batch.execute":{"required":["id"],"effect":"execute/resume selection under shared actual-byte budget"},
       "doctor":{"effect":"check optional executables without installing anything"},
       "plan":{"required":["id"],"options_schema":"options","effect":"validate and persist frozen plan; no payload transfer"},
       "validate":{"alias_of":"plan"},
@@ -23,6 +29,7 @@ pub fn describe() -> Value {
       "workspace.init":{"required":["path"],"effect":"create SDK/docs workspace; never overwrite or execute it"},
       "resume":{"required":["id"],"effect":"resume same task; revalidate origin and output"},
       "task":{"required":["id"],"effect":"read persisted snapshot"},
+      "progress":{"required":["id"],"effect":"read durable segment/child checkpoints"},
       "tasks":{"effect":"list persisted snapshots"},"capabilities":{"effect":"discover actual compiled features"}
      },
      "source":{"url":"absolute HTTP(S) URL","name":"optional filename","headers":"optional string map (private)"},
@@ -79,6 +86,51 @@ pub async fn call(
             empty(object)?;
             Ok(json!(engine.probe(source, cancel).await?))
         }
+        "probe.get" => {
+            let id = id_from(&mut object)?;
+            empty(object)?;
+            Ok(json!(engine.saved_probe(&id)?))
+        }
+        "preview" => {
+            let id = id_from(&mut object)?;
+            empty(object)?;
+            Ok(json!(engine.preview(&id, cancel).await?))
+        }
+        "collection.register" => {
+            let title = object
+                .remove("title")
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .ok_or_else(|| input_error("title is required"))?;
+            let sources = serde_json::from_value(
+                object
+                    .remove("sources")
+                    .ok_or_else(|| input_error("sources are required"))?,
+            )
+            .map_err(|e| input_error(e.to_string()))?;
+            empty(object)?;
+            Ok(json!(engine.register_collection(&title, sources)?))
+        }
+        "batch.plan" => {
+            let ids = serde_json::from_value::<Vec<String>>(
+                object
+                    .remove("ids")
+                    .ok_or_else(|| input_error("ids are required"))?,
+            )
+            .map_err(|e| input_error(e.to_string()))?;
+            let options = serde_json::from_value(Value::Object(object))
+                .map_err(|e| input_error(e.to_string()))?;
+            Ok(json!(engine.plan_batch(&ids, options)?))
+        }
+        "batch.get" => {
+            let id = id_from(&mut object)?;
+            empty(object)?;
+            Ok(json!(engine.batch(&id)?))
+        }
+        "batch.execute" => {
+            let id = id_from(&mut object)?;
+            empty(object)?;
+            Ok(json!(engine.execute_batch(&id, cancel).await?))
+        }
         "plan" | "validate" => {
             let id = id_from(&mut object)?;
             let options = serde_json::from_value(Value::Object(object))
@@ -126,6 +178,11 @@ pub async fn call(
             let id = id_from(&mut object)?;
             empty(object)?;
             Ok(json!(engine.resume(&id, cancel).await?))
+        }
+        "progress" => {
+            let id = id_from(&mut object)?;
+            empty(object)?;
+            Ok(json!(engine.progress(&id)?))
         }
         "task" => {
             let id = id_from(&mut object)?;

@@ -32,6 +32,23 @@
   Python dynamic-SDK-path import warning was dispositioned with a successful
   runtime import and workspace example execution as evidence.
 
+## Preview / TUI / batch milestone
+
+- Bounded PNG/JPEG/GIF/WebP previews with orientation handling and private cache.
+- Ratatui single-session selection, explicit confirmation, cancellation and plain
+  terminal fallback. Collections can be registered by arbitrary external resolvers.
+- Shared actual-byte batch budgeting, durable progress, frozen task reuse and
+  tightened caps when a previously started individual plan is adopted by a batch.
+- Rust fixture coverage includes preview stream limits/cache, empty selection,
+  known/unknown batch budgets and repeat execution. SDK/workspace tests still pass.
+- Real POSIX PTY tests exercised preview → plan → download → exit in one alternate
+  screen, plus NO_COLOR fallback. Cell diffs are reconstructed, not treated as
+  contiguous stdout text. This is not a visual screenshot review.
+- Fixed a fixture bug found by large preview tests: on macOS accepted sockets can
+  inherit O_NONBLOCK. Fixture workers now explicitly select blocking I/O instead
+  of truncating responses on WouldBlock. Earlier transient fixture failures were
+  investigated rather than accepted as flaky test passes.
+
 ## Work order
 
 1. Media metadata/quality planning, optional standalone yt-dlp and ffmpeg, cancellation and native HTTP tracks.

@@ -86,7 +86,7 @@ impl Engine {
             if cancel.is_cancelled() {
                 return Err(Fault::cancelled());
             }
-            let child = if let Some(id) = task.children.get(index) {
+            let mut child = if let Some(id) = task.children.get(index) {
                 self.store.task(id)?
             } else {
                 let probe = http::inspect(&self.client, source, cancel).await?;
@@ -103,6 +103,10 @@ impl Engine {
                 self.store.save_task(task)?;
                 child
             };
+            if !matches!(child.status, Status::Completed) {
+                child.options.max_bytes = child.options.max_bytes.min(remaining);
+                self.store.save_task(&child)?;
+            }
             let completed = self.resume_native(child, cancel.child_token()).await?;
             let artifact = completed.artifacts.first().ok_or_else(|| {
                 Fault::new("STATE_ERROR", "media", "Child completed without artifact")

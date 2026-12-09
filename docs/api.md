@@ -21,6 +21,11 @@ Library: `dl_core::api::call(&engine, operation, input, cancellation_token)`.
 | download_probe | id (probe) + options | Convenience direct execution without a saved plan |
 | resume | id (task) | Recover same persisted task |
 | task / tasks | id / empty object | Task snapshots; completed is distinct from queued |
+| progress | id (task) | Durable segment bytes, including existing media children |
+| probe.get / preview | id (probe) | Public metadata / bounded local thumbnail |
+| collection.register | title, sources[] | Register an externally resolved gallery or file collection |
+| batch.plan | ids[] + options | Explicit nonempty selection under shared budget |
+| batch.get / batch.execute | id (batch) | Inspect / execute or resume the same selection |
 | doctor | empty object | OS/architecture and optional executable availability |
 | workspace.init | path | Create a new directory containing SDK, docs and examples |
 
@@ -30,7 +35,7 @@ Options: `output` (directory), `max_bytes` (default 1 GiB), `connections` (1..32
 
 A successful envelope has `schema_version`, `status` and `data`. A business error
 has `status:failed|blocked` and `error` with `code`, `stage`, `message`, redacted
-`cause_chain`, attempted components, recoverable `task_id`/`probe_id` and docs.
+`cause_chain`, attempted components, recoverable `task_id`/`probe_id`/`batch_id` and docs.
 Exit codes: 0 success, 3 blocked, 1 failed, 130 cancelled. CLI syntax errors use 2.
 
 `NEEDS_EXTRACTOR` / `DEPENDENCY_MISSING`: inspect doctor, configure a trusted

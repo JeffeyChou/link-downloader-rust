@@ -5,7 +5,7 @@
 这是独立的 Rust 仓库，从 downloader-cli 中提取自有 Rust 实现。旧 Go/Python 原型保留在原仓库，本仓库不包含、不调用它们。入口 `./dl` / `dl.cmd` 只执行 Rust 二进制。
 
 - 一个 Rust 核心负责来源、策略、任务、断点、错误和产物。
-- CLI、未来图片 TUI、Gopeed 扩展和外部 agent 消费相同公开接口。
+- CLI、已接入的图片 TUI、未来 Gopeed 扩展和外部 agent 消费相同公开接口。
 - 程序是 tool，不是 agent；没有模型调用、聊天、推理循环或自主安装工具。
 - `download(url)` 包含普通任务的完整业务流程。公开细粒度接口是给外部程序组合使用，不要求 agent 每次手工编排。
 - yt-dlp 已作为可选独立元数据解析程序接入，不导入旧 Python 模块。这个选择不等于“整个生态没有 Python”；使用该兼容路径仍涉及 yt-dlp 自身的运行时。
@@ -42,7 +42,7 @@ cargo build --locked -p dl-cli
 ./dl api describe
 ```
 
-所有成功/业务失败响应均为 JSON。`--json` 是兼容性标志，目前默认即 JSON；尚未接入 Rust TUI。CLI 参数语法错误由 clap 在 stderr 报告并退出 2；有效 API 请求的业务错误遵循下方错误结构。
+非交互命令的成功/业务失败响应均为 JSON。`--json` 是兼容性标志，目前默认即 JSON；使用 `dl tui URL` 显式进入图片 TUI，见 [`tui.md`](tui.md)。CLI 参数语法错误由 clap 在 stderr 报告并退出 2；有效 API 请求的业务错误遵循下方错误结构。
 
 成功信封：`{schema_version:"1",status:"ok"|"completed",data:...}`。任务入队和元数据解析不是下载完成。
 
@@ -121,10 +121,10 @@ SQLite 是 Rust 核心唯一业务状态库，不再同时维护 Go/Python 两�
 ## 下一阶段（尚未实现）
 
 1. 已接入独立 yt-dlp、画质选择、HTTP 分离轨道及 ffmpeg 合并；下一步是分段媒体传输、来源过期刷新和更全面的预算规划。
-2. Rust 图片 TUI，预览/缓存作为核心服务，不是单独运行图片查看器。
+2. 已接入 Rust 图片 TUI、核心预览缓存、显式批量选择与总预算；原生终端图片协议和缓存回收待补。
 3. 逐个移植常用站点、图文、B站列表、网盘、Telegram、BT 适配器；不直接调用旧 CLI。
 4. 以公开协议实现 Gopeed 薄扩展，复用 GUI 勾选，不嵌入旧 Go 业务核心。
-5. 原生 API 文档/schema/示例与工作区生成，以及能力发现、任务事件和后台服务。
+5. API 文档、生成式参数 schema、SDK 示例和工作区生成已接入（见 `api.md`）；任务事件和后台服务待补。
 6. 性能/断电/Windows/Linux 验证、源站校验、跨平台打包和许可审查。
 
 ## 验证

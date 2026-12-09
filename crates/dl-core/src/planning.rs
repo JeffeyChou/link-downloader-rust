@@ -10,15 +10,20 @@ use tokio_util::sync::CancellationToken;
 pub struct Plan {
     pub id: String,
     pub probe_id: String,
+    #[serde(default)]
+    pub name: String,
     pub options: Options,
     pub expected_bytes: Option<u64>,
     pub notes: Vec<String>,
     pub task_id: Option<String>,
 }
 impl Engine {
-    pub fn plan(&self, id: &str, mut options: Options) -> Result<Plan, Fault> {
-        options.validate()?;
+    pub fn plan(&self, id: &str, options: Options) -> Result<Plan, Fault> {
         let _guard = self.store.lock()?;
+        self.make_plan(id, options)
+    }
+    pub(crate) fn make_plan(&self, id: &str, mut options: Options) -> Result<Plan, Fault> {
+        options.validate()?;
         let (probe, _) = self.store.probe(id)?;
         if probe.content_type == "application/x-dl-collection" {
             return Err(with_probe(
@@ -62,6 +67,7 @@ impl Engine {
         let plan = Plan {
             id: uuid::Uuid::new_v4().to_string(),
             probe_id: id.into(),
+            name: probe.name.clone(),
             options,
             expected_bytes: size,
             notes,
@@ -76,6 +82,13 @@ impl Engine {
     }
     pub async fn execute(&self, id: &str, cancel: CancellationToken) -> Result<Task, Fault> {
         let _guard = self.store.lock()?;
+        self.execute_locked(id, cancel).await
+    }
+    pub(crate) async fn execute_locked(
+        &self,
+        id: &str,
+        cancel: CancellationToken,
+    ) -> Result<Task, Fault> {
         let mut plan = self.saved_plan(id)?;
         let task = if let Some(id) = &plan.task_id {
             self.store.task(id)?

@@ -22,6 +22,8 @@ enum Mode {
     Unknown,
     BadRange,
     Html,
+    Image,
+    UnknownImage,
 }
 struct Fixture {
     url: String,
@@ -115,6 +117,9 @@ fn serve(
     requests: &AtomicUsize,
     etag: &AtomicUsize,
 ) -> std::io::Result<()> {
+    // macOS can inherit the listener's O_NONBLOCK on accepted sockets. These
+    // per-connection worker threads deliberately use blocking read/write_all.
+    socket.set_nonblocking(false)?;
     socket.set_read_timeout(Some(Duration::from_secs(5)))?;
     socket.set_write_timeout(Some(Duration::from_secs(5)))?;
     let mut request = Vec::new();
@@ -135,6 +140,8 @@ fn serve(
     });
     let content_type = if matches!(mode, Mode::Html) {
         "text/html"
+    } else if matches!(mode, Mode::Image | Mode::UnknownImage) {
+        "image/png"
     } else {
         "application/octet-stream"
     };
@@ -142,7 +149,7 @@ fn serve(
     let mut end = data.len();
     let mut status = "200 OK";
     let mut extra = String::new();
-    if matches!(mode, Mode::Ranges | Mode::BadRange)
+    if matches!(mode, Mode::Ranges | Mode::BadRange | Mode::Image)
         && let Some(range) = range
     {
         let (a, b) = range.split_once('-').unwrap();
@@ -164,7 +171,7 @@ fn serve(
             );
         }
     }
-    let length = if matches!(mode, Mode::Unknown) {
+    let length = if matches!(mode, Mode::Unknown | Mode::UnknownImage) {
         String::new()
     } else {
         format!("Content-Length: {}\r\n", end - start)
@@ -352,3 +359,5 @@ async fn public_probe_does_not_expose_credentials() {
 #[cfg(unix)]
 #[path = "media_cases.rs.inc"]
 mod media_cases;
+#[path = "preview_batch_cases.rs.inc"]
+mod preview_batch_cases;

@@ -8,6 +8,8 @@ cargo build --locked -p dl-cli
 ./dl capabilities
 ./dl get 'https://example.org/archive.zip' -o ./downloads
 ./dl api describe
+./dl tui 'https://example.org/image.png'
+./dl workspace init ./work/my-tool
 cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets -- -D warnings
 ```
@@ -16,7 +18,9 @@ Implemented: native HTTP(S), parallel Range requests, validated resume,
 SQLite state, byte budgets and local SHA-256. The optional standalone yt-dlp
 adapter resolves metadata/collections; Rust downloads HTTP media tracks and
 ffmpeg stream-copies split video/audio. See [media boundaries](docs/media.md).
-Image TUI, segmented media, additional providers and Gopeed are still in progress.
+The [image-preview TUI](docs/tui.md) supports explicit collection selection and
+shared batch budgets. The [public API/SDK/workspace](docs/api.md) supports custom
+external tools. Segmented media, additional providers and Gopeed are still in progress.
 
 See [implementation and API](docs/rust-core.md). Runtime `capabilities` must report
 what is actually connected, not the roadmap. No accounts or download data are

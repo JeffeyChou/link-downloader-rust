@@ -179,6 +179,7 @@ pub struct FaultDetails {
     pub attempts: Vec<Attempt>,
     pub task_id: Option<String>,
     pub probe_id: Option<String>,
+    pub batch_id: Option<String>,
     pub docs_refs: Vec<String>,
 }
 impl std::ops::Deref for Fault {
@@ -202,6 +203,7 @@ impl Fault {
             attempts: vec![],
             task_id: None,
             probe_id: None,
+            batch_id: None,
             docs_refs: vec!["docs/rust-core.md".into()],
         }))
     }

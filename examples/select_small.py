@@ -6,7 +6,9 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdk"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdk" / "python"))
-from downloader import Client, DownloadError  # noqa: E402
+# The generated workspace has sdk/downloader.py; the source repo has sdk/python/.
+# Both paths are deliberately resolved above, independently of the caller's cwd.
+from downloader import Client, DownloadError  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 
 def main():

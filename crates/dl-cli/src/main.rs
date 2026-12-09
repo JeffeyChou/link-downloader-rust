@@ -1,3 +1,4 @@
+mod tui;
 use clap::{Args, Parser, Subcommand};
 use dl_core::{
     Engine,
@@ -36,6 +37,17 @@ enum Command {
     },
     Probe {
         url: String,
+    },
+    Tui {
+        #[arg(required_unless_present = "probe", conflicts_with = "probe")]
+        url: Option<String>,
+        #[arg(long)]
+        probe: Option<String>,
+        #[command(flatten)]
+        options: TransferArgs,
+    },
+    Preview {
+        id: String,
     },
     DownloadProbe {
         id: String,
@@ -192,6 +204,12 @@ async fn run(cli: Cli, cancel: CancellationToken) -> Result<Value, Fault> {
                 .await?
         )),
         Command::Probe { url } => Ok(json!(engine.probe(Source::url(url), cancel).await?)),
+        Command::Preview { id } => Ok(json!(engine.preview(&id, cancel).await?)),
+        Command::Tui {
+            url,
+            probe,
+            options,
+        } => tui::run(engine, url, probe, options.into(), cancel).await,
         Command::DownloadProbe { id, options } => Ok(json!(
             engine.download_probe(&id, options.into(), cancel).await?
         )),
