@@ -1,0 +1,33 @@
+{
+  "resumed_distinct_artifacts": 8,
+  "fresh_downloads": [
+    {
+      "site": "wechat",
+      "status": "completed",
+      "quality": "balanced",
+      "max_bytes": 16777216,
+      "allow_unknown": false,
+      "bytes": 1282702,
+      "sha256": "f8d9778f4debe8528c687704c1a38fbaa88ba38052cdde77a365f98b5f628660",
+      "download_wall_seconds": 3.5630992499999996,
+      "matches_independently_decoded_artifact": true
+    },
+    {
+      "site": "xiaohongshu",
+      "status": "completed",
+      "quality": "balanced",
+      "max_bytes": 16777216,
+      "allow_unknown": false,
+      "bytes": 1152616,
+      "sha256": "f022f330928ea5ec48d779d9a92e88958332f5f42cc3e779b8d6c32ab31863bd",
+      "download_wall_seconds": 1.1184569159999995,
+      "matches_independently_decoded_artifact": true
+    }
+  ],
+  "status": "completed",
+  "date": "2026-12-09",
+  "platform": "macOS arm64",
+  "binary_sha256": "7c9a4524ce69a6e43f89c12cd815dbb01bee3650ad27ea45b1440f2c7cf5aee4",
+  "scope": "Eight distinct recorded artifact hashes checked through completed-task resume without creating tasks, plus fresh native one-call WeChat/Xiaohongshu downloads. No new Douyin payload download in this release recheck.",
+  "timing": "download_wall_seconds includes native resolution and transfer; it is not execute-only or wire time."
+}

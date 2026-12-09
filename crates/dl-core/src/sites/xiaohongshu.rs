@@ -46,10 +46,10 @@ fn parse_note(note: &Value, id: &str) -> Result<Resolved, Fault> {
         ));
     }
     let title = text(note, "title")
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.trim().is_empty())
         .or_else(|| text(note, "desc"))
         .unwrap_or(id);
-    let title = http::safe_name(&title.split_whitespace().collect::<Vec<_>>().join(" "))?;
+    let title = site_title(title, id)?;
     let mut result = Resolved::new(title.clone());
     let images = note.get("imageList").and_then(Value::as_array);
     result.thumbnail = images
@@ -74,6 +74,7 @@ fn parse_note(note: &Value, id: &str) -> Result<Resolved, Fault> {
                                 number(stream, "height"),
                                 number(stream, "size"),
                             );
+                            format["width"] = json!(number(stream, "width"));
                             format["http_headers"] = json!({"User-Agent":DESKTOP_UA,"Referer":"https://www.xiaohongshu.com/"});
                             result.formats.push(format);
                         }
@@ -160,6 +161,19 @@ fn parse_note(note: &Value, id: &str) -> Result<Resolved, Fault> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn blank_and_long_captions_keep_safe_distinct_asset_names() {
+        let mut note = json!({"type":"normal","title":" \n\t","imageList":[{"urlDefault":"https://example.org/a.jpg"},{"urlDefault":"https://example.org/b.jpg"}]});
+        assert_eq!(parse_note(&note, "note-id").unwrap().title, "note-id");
+        note["title"] = json!("花".repeat(100));
+        let result = parse_note(&note, "note-id").unwrap();
+        let first = result.assets[0].name.as_ref().unwrap();
+        let second = result.assets[1].name.as_ref().unwrap();
+        assert!(first.len() <= 180 && second.len() <= 180);
+        assert!(first.ends_with("_001_image.jpg"));
+        assert!(second.ends_with("_002_image.jpg"));
+        assert_ne!(first, second);
+    }
     #[test]
     fn image_live_and_video_notes() {
         let note = json!({"type":"normal","title":"花园","imageList":[{"urlDefault":"https://example.org/image.webp","livePhoto":true,"stream":{"h264":[{"masterUrl":"https://example.org/live.mp4"}]}}]});

@@ -2,6 +2,7 @@
 //! provider-scoped metadata clients; media byte transfer remains in the core.
 mod douyin;
 mod json_page;
+mod mp4;
 pub mod session;
 mod wechat;
 mod xiaohongshu;
@@ -371,6 +372,17 @@ fn asset(url: &str, name: String, referer: &str) -> Result<Source, Fault> {
 fn first_url(value: &Value) -> Option<&str> {
     value.as_array()?.iter().find_map(Value::as_str)
 }
+// Provider captions are not user-chosen filenames. Empty captions fall back to
+// the stable work ID, and the title leaves room for gallery indexes/extensions.
+fn site_title(value: &str, fallback: &str) -> Result<String, Fault> {
+    let normalized = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    let title = http::safe_name(&normalized).or_else(|_| http::safe_name(fallback))?;
+    let mut end = title.len().min(160);
+    while !title.is_char_boundary(end) {
+        end -= 1;
+    }
+    Ok(title[..end].trim_end().to_owned())
+}
 fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key)?.as_str()
 }
@@ -380,17 +392,28 @@ fn number(value: &Value, key: &str) -> Option<u64> {
         .and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok()))
 }
 fn image_ext(url: &str) -> &'static str {
-    if url.contains("webp") {
-        "webp"
-    } else if url.contains("png") {
-        "png"
-    } else if url.contains("heic") {
-        "heic"
-    } else {
-        "jpg"
+    let Ok(url) = Url::parse(url) else {
+        return "jpg";
+    };
+    let path = url.path().to_ascii_lowercase();
+    let resource = format!("{}?{}", path, url.query().unwrap_or_default()).to_ascii_lowercase();
+    let tokens: Vec<_> = resource.split(['/', '?', '&', '=']).collect();
+    let explicit_format = tokens
+        .windows(2)
+        .rev()
+        .find_map(|pair| matches!(pair[0], "format" | "fm").then_some(pair[1]));
+    for format in ["webp", "png", "heic", "avif", "gif", "jpeg", "jpg"] {
+        if explicit_format == Some(format)
+            || explicit_format.is_none() && path.ends_with(&format!(".{format}"))
+        {
+            return if format == "jpeg" { "jpg" } else { format };
+        }
     }
+    "jpg"
 }
 fn video_format(id: &str, url: &str, height: Option<u64>, size: Option<u64>) -> Value {
+    let height = height.filter(|v| *v > 0);
+    let size = size.filter(|v| *v > 0);
     json!({"format_id":id,"url":url,"ext":"mp4","vcodec":"unknown","acodec":"unknown","height":height,"filesize":size,"protocol":"https", "requires_explicit_quality":height.is_none() || id == "original"})
 }
 impl Engine {
@@ -439,22 +462,28 @@ impl Engine {
             Site::Xiaohongshu => xiaohongshu::resolve(&client, url, cancel).await?,
             Site::Wechat => wechat::resolve(&client, url, cancel).await?,
         };
-        let probe = if !resolved.assets.is_empty() {
-            self.register_collection(&resolved.title, resolved.assets)?
-        } else {
-            if resolved.formats.is_empty() {
-                return Err(site_fault(
-                    "NO_MEDIA",
-                    site,
-                    "No downloadable media in the selected resource",
-                ));
-            }
-            let value = json!({"title":resolved.title,"formats":resolved.formats,"thumbnail":resolved.thumbnail});
-            let (probe, recipe) = media::parse(&value, source)?;
-            self.store
-                .put_document(&format!("media:{}", probe.id), &recipe)?;
-            probe
-        };
+        self.save_site_metadata(site, resolved, source)
+    }
+    fn save_site_metadata(
+        &self,
+        site: Site,
+        resolved: Resolved,
+        source: &Source,
+    ) -> Result<Probe, Fault> {
+        if !resolved.assets.is_empty() {
+            return self.register_collection_from(&resolved.title, resolved.assets, Some(source));
+        }
+        if resolved.formats.is_empty() {
+            return Err(site_fault(
+                "NO_MEDIA",
+                site,
+                "No downloadable media in the selected resource",
+            ));
+        }
+        let value = json!({"title":resolved.title,"formats":resolved.formats,"thumbnail":resolved.thumbnail});
+        let (probe, recipe) = media::parse(&value, source)?;
+        self.store
+            .put_document(&format!("media:{}", probe.id), &recipe)?;
         self.store.put_probe(&probe, source)?;
         Ok(probe)
     }
@@ -463,6 +492,20 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn image_extension_does_not_mistake_a_cdn_hostname_for_a_format() {
+        assert_eq!(image_ext("https://sns-webpic.example/image"), "jpg");
+        assert_eq!(image_ext("https://cdn.example/image/format/webp"), "webp");
+        assert_eq!(
+            image_ext("https://cdn.example/image.png?format=webp"),
+            "webp"
+        );
+        assert_eq!(
+            image_ext("https://cdn.example/image.png?signature=webp"),
+            "png"
+        );
+        assert_eq!(image_ext("https://cdn.example/image.jpeg"), "jpg");
+    }
     #[test]
     fn provider_routes_are_exact_hosts() {
         for (url, site) in [
@@ -488,6 +531,47 @@ mod tests {
         );
         assert!(input_url("两个链接 https://v.douyin.com/one/ https://v.douyin.com/two/").is_err());
         assert!(input_url("链接 https://evil.test/path").is_err());
+    }
+    #[test]
+    fn site_gallery_is_saved_once_with_a_private_origin() {
+        let temp = tempfile::tempdir().unwrap();
+        let engine = Engine::open(temp.path()).unwrap();
+        let origin = Source::url(
+            "https://www.xiaohongshu.com/explore/fixture?xsec_token=PRIVATE_ORIGIN".into(),
+        );
+        let mut resolved = Resolved::new("gallery".into());
+        resolved.assets.push(
+            asset(
+                "https://cdn.test/image.jpg?key=PRIVATE_ASSET",
+                "image.jpg".into(),
+                "https://www.xiaohongshu.com/",
+            )
+            .unwrap(),
+        );
+        let probe = engine
+            .save_site_metadata(Site::Xiaohongshu, resolved, &origin)
+            .unwrap();
+        assert_eq!(probe.entries.len(), 1);
+        assert!(!serde_json::to_string(&probe).unwrap().contains("PRIVATE"));
+        assert_eq!(engine.store.probe(&probe.id).unwrap().1.url, origin.url);
+        assert!(engine.tasks().unwrap().is_empty());
+    }
+    #[test]
+    fn portrait_quality_uses_known_display_short_side() {
+        let mut portrait = video_format("720", "https://cdn.test/a.mp4", Some(1280), Some(100));
+        portrait["width"] = json!(720);
+        let mut original = video_format("4k", "https://cdn.test/b.mp4", Some(3840), Some(200));
+        original["width"] = json!(2160);
+        let (probe, _) = media::parse(
+            &json!({"title":"portrait", "formats":[portrait,original]}),
+            &Source::url("https://weixin.qq.com/sph/test".into()),
+        )
+        .unwrap();
+        let options = crate::model::Options::default();
+        let selected = media::select(&probe, &options).unwrap();
+        assert_eq!(selected.width, Some(720));
+        assert_eq!(selected.height, Some(1280));
+        assert_eq!(selected.resolution(), Some(720));
     }
     #[test]
     fn unverified_site_quality_requires_explicit_choice() {

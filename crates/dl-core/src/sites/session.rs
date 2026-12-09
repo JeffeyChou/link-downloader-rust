@@ -133,7 +133,9 @@ fn validate(site: Site, c: &SessionCookie) -> Result<(), Fault> {
     let valid_value = c
         .value
         .bytes()
-        .all(|b| b > 0x20 && b < 0x7f && !b";\"\\".contains(&b));
+        // Browsers can export printable JSON/quoted cookie values. Semicolons
+        // and controls, not quotes or commas, can break this Set-Cookie boundary.
+        .all(|b| (0x20..0x7f).contains(&b) && b != b';');
     let valid_domain = domain.len() <= 253
         && domain.split('.').all(|label| {
             !label.is_empty()
@@ -173,6 +175,52 @@ pub(super) fn has_cookie(jar: &Jar, url: &Url) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn browser_cookie_values_round_trip_without_attribute_injection() {
+        let temp = tempfile::tempdir().unwrap();
+        let engine = Engine::open(temp.path()).unwrap();
+        for value in [
+            r#"{"items": ["x", "y"]}"#,
+            r#""quoted""#,
+            r"back\slash",
+            "a,b",
+        ] {
+            let cookie = SessionCookie {
+                name: "fixture".into(),
+                value: value.into(),
+                domain: "yuanbao.tencent.com".into(),
+                path: "/".into(),
+                secure: true,
+                expires: None,
+                http_only: true,
+            };
+            engine.import_site_session("wechat", vec![cookie]).unwrap();
+            let jar = engine.site_jar(Site::Wechat).unwrap();
+            assert_eq!(
+                jar.cookies(&Url::parse("https://yuanbao.tencent.com/api/getuserinfo").unwrap())
+                    .unwrap()
+                    .to_str()
+                    .unwrap(),
+                format!("fixture={value}")
+            );
+            assert!(!has_cookie(
+                &jar,
+                &Url::parse("https://channels.weixin.qq.com/").unwrap()
+            ));
+        }
+        for value in ["value; Domain=evil.test", "value\r\nHeader: bad"] {
+            let cookie = SessionCookie {
+                name: "fixture".into(),
+                value: value.into(),
+                domain: "yuanbao.tencent.com".into(),
+                path: "/".into(),
+                secure: true,
+                expires: None,
+                http_only: true,
+            };
+            assert!(engine.import_site_session("wechat", vec![cookie]).is_err());
+        }
+    }
     #[test]
     fn scope_path_expiry_and_redaction() {
         let temp = tempfile::tempdir().unwrap();

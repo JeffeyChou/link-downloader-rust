@@ -81,7 +81,27 @@ pub(super) async fn resolve(
             cancel,
         )
         .await?;
-    parse_feed(&feed, &id)
+    let mut result = parse_feed(&feed, &id)?;
+    let transport = http::client()?;
+    for format in &mut result.formats {
+        let source = Source {
+            url: text(format, "url")
+                .expect("validated feed format")
+                .to_owned(),
+            name: None,
+            headers: BTreeMap::from([
+                ("User-Agent".into(), DESKTOP_UA.into()),
+                ("Referer".into(), "https://channels.weixin.qq.com/".into()),
+            ]),
+        };
+        let format_id = text(format, "format_id").expect("validated feed format");
+        match mp4::inspect(&transport, &source, format_id, Site::Wechat, cancel).await {
+            Ok(inspected) => *format = inspected,
+            Err(error) if error.code == "CANCELLED" => return Err(error),
+            Err(_) => {} // Keep unverified metadata explicit; never guess dimensions.
+        }
+    }
+    Ok(result)
 }
 fn parse_feed(feed: &Value, id: &str) -> Result<Resolved, Fault> {
     if feed.get("errCode").and_then(Value::as_i64) != Some(0) {
@@ -111,11 +131,7 @@ fn parse_feed(feed: &Value, id: &str) -> Result<Resolved, Fault> {
             "Encrypted feed bytes are not accepted as a playable file",
         ));
     }
-    let mut result = Resolved::new(http::safe_name(
-        text(video, "description")
-            .filter(|s| !s.is_empty())
-            .unwrap_or(id),
-    )?);
+    let mut result = Resolved::new(site_title(text(video, "description").unwrap_or(id), id)?);
     for key in ["h264VideoInfo", "h265VideoInfo", "videoUrl"] {
         let node = &video[key];
         let Some(raw) = node.as_str().or_else(|| text(node, "videoUrl")) else {

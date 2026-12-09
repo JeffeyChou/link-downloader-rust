@@ -1,5 +1,5 @@
 use crate::{
-    Engine, check_source, http, media,
+    Engine, check_source_identity, http, media,
     model::{Fault, Options, Status, Task},
     with_probe,
 };
@@ -99,7 +99,7 @@ impl Engine {
             let (probe, source) = self.store.probe(&plan.probe_id)?;
             let task = if probe.variants.is_empty() {
                 let fresh = http::inspect(&self.client, &source, &cancel).await?;
-                check_source(&probe, &fresh)?;
+                check_source_identity(&probe, &fresh)?;
                 self.prepare(&probe, plan.options.clone()).await?
             } else {
                 self.prepare_media(probe, plan.options.clone()).await?

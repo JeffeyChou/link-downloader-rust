@@ -102,7 +102,10 @@ impl Engine {
         let (probe, source) = self.store.probe(id)?;
         if probe.variants.is_empty() && probe.entries.is_empty() {
             let fresh = http::inspect(&self.client, &source, &cancel).await?;
-            check_source(&probe, &fresh)?;
+            // No task or retained bytes exist yet. Range support is a server
+            // capability, not content identity; the actual transfer still
+            // validates every partial response (and any fresh whole-file 200).
+            check_source_identity(&probe, &fresh)?;
         }
         self.start(probe, source, options, cancel).await
     }
@@ -269,7 +272,19 @@ impl Engine {
             return self.finalize(task).await;
         }
         let fresh = http::inspect(&self.client, &source, &cancel).await?;
-        check_source(&probe, &fresh)?;
+        if self
+            .store
+            .segments(&task.id)?
+            .iter()
+            .any(|segment| segment.done > 0)
+        {
+            check_source(&probe, &fresh)?;
+        } else {
+            // A freshly bound plan (or a failure before any bytes were written)
+            // has no retained content to put at risk. Keep its original layout;
+            // the payload response must still match every selected byte range.
+            check_source_identity(&probe, &fresh)?;
+        }
         self.run(task, probe, source, cancel, true).await
     }
     async fn run(
@@ -452,10 +467,17 @@ fn partial_path(task: &Task) -> PathBuf {
     task.path.with_file_name(format!(".dl-{}.part", task.id))
 }
 fn check_source(old: &Probe, fresh: &Probe) -> Result<(), Fault> {
-    if old.size != fresh.size
-        || old.range != fresh.range
-        || old.etag != fresh.etag
-        || old.last_modified != fresh.last_modified
+    if old.range != fresh.range {
+        return Err(Fault::new(
+            "SOURCE_CHANGED",
+            "resume",
+            "Range capability changed; retained bytes were not discarded",
+        ));
+    }
+    check_source_identity(old, fresh)
+}
+fn check_source_identity(old: &Probe, fresh: &Probe) -> Result<(), Fault> {
+    if old.size != fresh.size || old.etag != fresh.etag || old.last_modified != fresh.last_modified
     {
         return Err(Fault::new(
             "SOURCE_CHANGED",
@@ -528,10 +550,11 @@ pub fn capabilities() -> serde_json::Value {
      "optional":{"yt-dlp":"metadata, bounded collections and direct HTTP media tracks","ffmpeg":"stream-copy merge; no re-encoding"},
      "not_yet_connected":["DASH, encrypted/byterange/live HLS","cloud drives","Telegram","BitTorrent","native Kitty/iTerm2/Sixel protocols","Gopeed extension"],
      "site_adapters":{
-        "douyin":{"backend":"native","state":"experimental","media":["video","gallery","live_photo","music"],"anonymous_first":true,"download_verified":false},
-        "xiaohongshu":{"backend":"native","state":"experimental","media":["video","gallery","live_photo"],"full_share_parameters":true,"download_verified":false},
-        "wechat":{"backend":"native","state":"experimental","media":["unencrypted_video"],"account":"yuanbao","download_verified":false}
+        "douyin":{"backend":"native","state":"experimental","media":["video","gallery","live_photo","music"],"anonymous_first":true,"download_verified":true,"verified_media":["video"],"verification_scope":"one work, anonymous mobile and anonymous-guest desktop formats"},
+        "xiaohongshu":{"backend":"native","state":"experimental","media":["video","gallery","live_photo"],"full_share_parameters":true,"download_verified":true,"verified_media":["video","gallery"],"verification_scope":"one video, one image note, three of nine images in another note"},
+        "wechat":{"backend":"native","state":"experimental","media":["unencrypted_video"],"account":"yuanbao","download_verified":true,"verified_media":["unencrypted_video"],"verification_scope":"one authorized sample, explicit and default-balanced flows"}
      },
+     "site_verification":{"date":"2026-12-09","scope":"sample_only","results":"docs/native-site-results.json"},
      "accounts":{"storage":"private_sqlite","scope":"provider_domains","login":"external_browser_then_explicit_cookie_import","embedded_qr":false,"status_validates_remote_login":false},
      "agent":false,"default_max_bytes":model::DEFAULT_BUDGET,
      "preview":{"formats":["png","jpeg","gif","webp"],"max_encoded_bytes":8388608,"max_dimension":8192,"tui":"ANSI half-block / plain-character fallback"},

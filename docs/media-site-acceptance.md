@@ -1,6 +1,12 @@
 # 媒体网站实测与 link-downloader 2.7 对照
 
-## 结论
+> **这是专用适配器接入前的历史基线，不是当前支持状态。**
+> 同日后续原生验收已完成抖音匿名视频、小红书视频/图片、授权视频号视频的真实下载。
+> 账号隔离、站点错误分类、能力矩阵和 schema 约束也已有修补。
+> 最新边界见 [sites.md](sites.md)，数值与哈希见
+> [native-site-results.json](native-site-results.json)。仍不宣称全站对齐。
+
+## 首轮结论（历史）
 
 **当前 Rust 版还不能替代 link-downloader 2.7 的媒体网站覆盖。**
 本轮确认 YouTube 和 Bilibili 各一个公开视频能完整下载、合并并校验。

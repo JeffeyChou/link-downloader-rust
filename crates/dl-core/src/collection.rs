@@ -7,6 +7,14 @@ impl Engine {
     /// External resolvers can register any explicitly resolved gallery/file list.
     /// This stores descriptions only; expansion and download remain explicit.
     pub fn register_collection(&self, title: &str, sources: Vec<Source>) -> Result<Probe, Fault> {
+        self.register_collection_from(title, sources, None)
+    }
+    pub(crate) fn register_collection_from(
+        &self,
+        title: &str,
+        sources: Vec<Source>,
+        origin: Option<&Source>,
+    ) -> Result<Probe, Fault> {
         if sources.is_empty() || sources.len() > 200 {
             return Err(Fault::new(
                 "INVALID_ARGUMENT",
@@ -55,7 +63,8 @@ impl Engine {
                 thumbnail,
             },
         )?;
-        self.store.put_probe(&probe, &sources[0])?;
+        self.store
+            .put_probe(&probe, origin.unwrap_or(&sources[0]))?;
         Ok(probe)
     }
 }

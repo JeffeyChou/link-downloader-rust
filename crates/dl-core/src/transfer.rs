@@ -137,7 +137,17 @@ impl Transfer {
             }
         }
         let response = tokio::select! {biased; _=self.cancel.cancelled()=>return Err(Fault::cancelled()), r=request.send()=>r.map_err(|e|Fault::network("transfer",e))?};
-        if self.probe.range {
+        // A server may legally ignore a Range that covers the entire file.
+        // Accept its full response only before writing any bytes of the one
+        // whole-file segment. Never append a 200 to a resumed or partial range.
+        // Validator, length and final byte-count checks below still apply.
+        let fresh_full = response.status() == StatusCode::OK
+            && segment.index == 0
+            && segment.start == 0
+            && segment.done == 0
+            && self.probe.size.is_some()
+            && segment.end == self.probe.size;
+        if self.probe.range && !fresh_full {
             if response.status() != StatusCode::PARTIAL_CONTENT {
                 return Err(if response.status() == StatusCode::OK {
                     Fault::new(

@@ -97,6 +97,7 @@ Rust library 直接公开 `Engine::download/probe/download_probe/resume/task/tas
 - 每段使用独立文件句柄和有界网络块；不在内存中保存整个下载文件。
 - 检查点先 sync 文件，再写 SQLite。即使暂存文件预分配为完整长度，也只按段记录的 durable done 判断完成。
 - 支持 strong ETag 或 Last-Modified 的来源可断点续传；来源变更或 Range 返回不匹配时拒绝追加，避免混合不同资源。
+- 仅在零进度、已知总长度、单段覆盖整文件时兼容 Range 请求得到 200，验证器和长度仍须匹配。绝不把 200 追加到已有字节，或用于并发子区间。新执行/零进度重试可容忍探测时 Range 能力变化；有持久字节的恢复、显式换源仍严格检查。
 - 无验证器或不支持 Range 的来源恢复时从头读取，不假装能安全按字节续传。缺失或缩短的暂存文件不会被当作完整结果。
 - 网络错误/提前 EOF 在可验证 Range 路径内最多三次尝试；每次只接续已保存字节。429 不盲目重试；自动 Retry-After 调度尚未接入。
 - Ctrl+C 或 Unix SIGTERM 会取消并等待分段保存检查点。新进程可用 task ID 恢复。硬崩溃后数据库里的 downloading 是快照，不代表当前仍有后台进程。
@@ -134,4 +135,4 @@ cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets -- -D warnings
 ```
 
-离线 HTTP fixtures 覆盖：真正并行 Range、普通单连接、空文件、取消与重开状态库续传、ETag 变化拒绝、错误 Content-Range、已知/未知大小预算、HTML 提示需提取器、公共输出不泄漏 URL/认证，以及完成后重复恢复和本地变更检测。尚未用真实网盘/视频站点验证 Rust 版，因此不以这些测试替代平台能力验收。
+离线 HTTP fixtures 覆盖：真正并行 Range、普通单连接、空文件、取消与重开状态库续传、ETag 变化拒绝、错误 Content-Range、已知/未知大小预算、HTML 提示需提取器、公共输出不泄漏 URL/认证，以及完成后重复恢复和本地变更检测。这些 fixtures 不替代平台验收；视频站点的样本实测另见 [sites.md](sites.md) 和 [media-site-acceptance.md](media-site-acceptance.md)，真实网盘尚未验收。

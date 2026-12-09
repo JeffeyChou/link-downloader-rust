@@ -56,6 +56,28 @@ pub(super) async fn resolve(
             "Expected a video/note/slides URL, modal_id, or a public v.douyin.com share link",
         )
     })?;
+    let desktop_url = Url::parse(&format!("https://www.douyin.com/jingxuan?modal_id={id}"))
+        .expect("fixed desktop URL");
+    // A saved session can be an anonymous guest-cookie bootstrap, not a login.
+    // Its desktop SSR advertises real dimensions and separate progressive/DASH
+    // layouts. Prefer it when available; an expired guest session must not
+    // prevent the independent anonymous mobile-share path from working.
+    let desktop_error = if session::has_cookie(&client.jar, &desktop_url) {
+        match desktop(client, &id, cancel).await {
+            Ok(result) => return Ok(result),
+            Err(error)
+                if matches!(
+                    error.code.as_str(),
+                    "CANCELLED" | "RATE_LIMITED" | "COOKIE_SCOPE"
+                ) =>
+            {
+                return Err(error);
+            }
+            Err(error) => Some(error),
+        }
+    } else {
+        None
+    };
     let page = Url::parse(&format!("https://www.iesdouyin.com/share/video/{id}/"))
         .expect("fixed share URL");
     // Anonymous share-page bootstrap, not an account or login bypass. The server's
@@ -72,16 +94,16 @@ pub(super) async fn resolve(
                 break;
             }
             Err(e) if e.code == "SITE_CHANGED" && attempt < 2 => continue,
+            Err(e) if matches!(e.code.as_str(), "SITE_CHANGED" | "CONTENT_UNAVAILABLE") => break,
             Err(e) => return Err(e),
         }
     }
-    let item = item.ok_or_else(|| {
-        site_fault(
-            "SITE_CHANGED",
-            Site::Douyin,
-            "Share metadata was not available",
-        )
-    })?;
+    let Some(item) = item else {
+        return match desktop_error {
+            Some(error) => Err(error),
+            None => desktop(client, &id, cancel).await,
+        };
+    };
     if text(&item, "aweme_id").is_some_and(|actual| actual != id) {
         return Err(site_fault(
             "SOURCE_CHANGED",
@@ -108,7 +130,17 @@ pub(super) async fn resolve(
                     .append_pair("video_id", uri)
                     .append_pair("ratio", ratio)
                     .append_pair("line", "0");
-                match inspect_play(&transport, play.as_str(), ratio, cancel).await {
+                let source = Source {
+                    url: play.to_string(),
+                    name: None,
+                    headers: BTreeMap::from([("User-Agent".into(), MOBILE_UA.into())]),
+                };
+                let format_id = if ratio == "default" {
+                    "original"
+                } else {
+                    ratio
+                };
+                match mp4::inspect(&transport, &source, format_id, Site::Douyin, cancel).await {
                     Ok(format) => result.formats.push(format),
                     Err(error) if error.code == "CANCELLED" => return Err(error),
                     Err(_) => {} // Bounded candidate discovery, not silent task-quality fallback.
@@ -133,7 +165,7 @@ fn parse_item(item: &Value, id: &str) -> Result<Resolved, Fault> {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
-    let title = http::safe_name(&title)?;
+    let title = site_title(&title, id)?;
     let mut result = Resolved::new(title.clone());
     result.thumbnail = item
         .pointer("/video/cover/url_list")
@@ -181,113 +213,176 @@ fn parse_item(item: &Value, id: &str) -> Result<Resolved, Fault> {
     }
     Ok(result)
 }
-async fn inspect_play(
-    client: &http::Client,
-    url: &str,
+
+async fn desktop(
+    client: &MetadataClient,
     id: &str,
     cancel: &CancellationToken,
-) -> Result<Value, Fault> {
-    let source = Source {
-        url: url.into(),
-        name: None,
-        headers: BTreeMap::from([("User-Agent".into(), MOBILE_UA.into())]),
-    };
-    let req = http::request(client, &source)?.header(reqwest::header::RANGE, "bytes=0-65535");
-    let response = tokio::select! {biased; _=cancel.cancelled()=>return Err(Fault::cancelled()), r=req.send()=>r.map_err(|e|Fault::network("site",e))?};
-    if !response.status().is_success() {
-        return Err(site_fault(
-            "NO_MEDIA",
+) -> Result<Resolved, Fault> {
+    let url = Url::parse(&format!("https://www.douyin.com/jingxuan?modal_id={id}"))
+        .expect("fixed desktop URL");
+    let request = client
+        .request(reqwest::Method::GET, &url)?
+        .header(reqwest::header::USER_AGENT, DESKTOP_UA);
+    let (_, html) = client.text(request, cancel).await?;
+    let data = json_page::data_script(&html, "RENDER_DATA", Site::Douyin)?;
+    desktop_item(&data, id)
+}
+fn desktop_media_url(value: &Value) -> Option<&str> {
+    value
+        .as_array()?
+        .iter()
+        .find_map(|value| value.as_str().or_else(|| text(value, "src")))
+}
+fn desktop_item(data: &Value, id: &str) -> Result<Resolved, Fault> {
+    let item = data.pointer("/app/videoDetail").ok_or_else(|| {
+        site_fault(
+            "SITE_CHANGED",
             Site::Douyin,
-            "Play candidate was unavailable",
+            "Desktop page did not expose the selected work",
+        )
+    })?;
+    match text(item, "awemeId") {
+        Some(actual) if actual == id => {}
+        Some(_) => {
+            return Err(site_fault(
+                "SOURCE_CHANGED",
+                Site::Douyin,
+                "Desktop page returned a different work",
+            ));
+        }
+        None => {
+            return Err(site_fault(
+                "SITE_CHANGED",
+                Site::Douyin,
+                "Desktop work identifier is missing",
+            ));
+        }
+    }
+    if item
+        .pointer("/entertainmentVideoPaidWay/paid_type")
+        .and_then(Value::as_u64)
+        .is_some_and(|v| v != 0)
+    {
+        return Err(site_fault(
+            "UNSUPPORTED_TRANSPORT",
+            Site::Douyin,
+            "Paid-content playback is not supported by this adapter",
         ));
     }
-    let url = response.url().to_string();
-    let size = if response.status() == reqwest::StatusCode::PARTIAL_CONTENT {
-        response
-            .headers()
-            .get("content-range")
-            .and_then(|h| h.to_str().ok())
-            .and_then(|h| h.rsplit('/').next())
-            .and_then(|s| s.parse::<u64>().ok())
-    } else {
-        response.content_length()
-    };
-    // Never read an entire original file merely to discover a quality.
-    let mut stream = response.bytes_stream();
-    let mut prefix = Vec::new();
-    while prefix.len() < 65536 {
-        let part = tokio::select! {biased; _=cancel.cancelled()=>return Err(Fault::cancelled()), r=stream.next()=>r};
-        match part {
-            Some(Ok(bytes)) => {
-                prefix.extend_from_slice(&bytes[..bytes.len().min(65536 - prefix.len())])
-            }
-            Some(Err(e)) => return Err(Fault::network("site", e)),
-            None => break,
-        }
-    }
-    let height = dimensions(&prefix, 0).map(|(_, h)| u64::from(h));
-    let mut format = video_format(id, &url, height, size);
-    format["http_headers"] = json!({"User-Agent":MOBILE_UA});
-    Ok(format)
-}
-fn dimensions(bytes: &[u8], depth: usize) -> Option<(u32, u32)> {
-    if depth > 4 {
-        return None;
-    }
-    let mut offset = 0;
-    while offset + 8 <= bytes.len() {
-        let remaining = &bytes[offset..];
-        let short = u32::from_be_bytes(remaining[..4].try_into().ok()?);
-        let (size, header) = match short {
-            0 => (remaining.len(), 8),
-            1 if remaining.len() >= 16 => (
-                usize::try_from(u64::from_be_bytes(remaining[8..16].try_into().ok()?)).ok()?,
-                16,
-            ),
-            1 => return None,
-            n => (n as usize, 8),
+    if let Some(images) = item
+        .get("images")
+        .and_then(Value::as_array)
+        .filter(|images| !images.is_empty())
+    {
+        let mapped: Vec<_> = images
+            .iter()
+            .map(|image| {
+                json!({
+"url_list":image.get("urlList").and_then(desktop_media_url).map(|url| vec![url]),
+                    "video":{"play_addr":{"url_list":image.pointer("/video/playAddr").and_then(desktop_media_url).map(|url| vec![url])}}
+                })
+            })
+            .collect();
+        let music = item.pointer("/music/playUrl");
+        let music_urls = match music {
+            Some(Value::String(url)) => json!([url]),
+            Some(value) if value.is_array() => value.clone(),
+            _ => Value::Null,
         };
-        if size < header {
-            return None;
-        }
-        let kind = &remaining[4..8];
-        let payload = &remaining[header..size.min(remaining.len())];
-        // A large moov/trak can extend beyond the bounded prefix. Its complete
-        // child tkhd is still useful; never treat a truncated tkhd as complete.
-        if matches!(kind, b"moov" | b"trak")
-            && let Some(value) = dimensions(payload, depth + 1)
-        {
-            return Some(value);
-        } else if kind == b"tkhd" && size <= remaining.len() {
-            let matrix = match payload.first()? {
-                0 => 40,
-                1 => 52,
-                _ => return None,
-            };
-            if payload.len() < matrix + 44 {
-                return None;
-            }
-            let read =
-                |p| u32::from_be_bytes(payload[p..p + 4].try_into().expect("checked tkhd bounds"));
-            let (mut w, mut h) = (read(matrix + 36) >> 16, read(matrix + 40) >> 16);
-            if read(matrix) == 0 && read(matrix + 4) != 0 {
-                std::mem::swap(&mut w, &mut h);
-            }
-            if w > 0 && h > 0 && w <= 32768 && h <= 32768 {
-                return Some((w, h));
-            }
-        }
-        if size > remaining.len() {
-            return None;
-        }
-        offset += size;
+        return parse_item(
+            &json!({"desc":item.get("desc"),"images":mapped,"music":{"play_url":{"url_list":music_urls}}}),
+            id,
+        );
     }
-    None
+    let title = site_title(text(item, "desc").unwrap_or(id), id)?;
+    let mut result = Resolved::new(title);
+    result.thumbnail = item
+        .pointer("/video/cover")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let rates = item
+        .pointer("/video/bitRateList")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            site_fault(
+                "SITE_CHANGED",
+                Site::Douyin,
+                "Desktop video format list is missing",
+            )
+        })?;
+    if rates.len() > 128 {
+        return Err(site_fault(
+            "SITE_CHANGED",
+            Site::Douyin,
+            "Desktop video format limit exceeded",
+        ));
+    }
+    for rate in rates {
+        // DASH needs separate audio/layout handling. A player decryption key
+        // is not a direct unencrypted MP4, even when its container says mp4.
+        if text(rate, "format") != Some("mp4")
+            || rate
+                .get("playerAccessKey")
+                .is_some_and(|key| !key.is_null() && key.as_str() != Some(""))
+        {
+            continue;
+        }
+        let Some(url) = rate.get("playAddr").and_then(desktop_media_url) else {
+            continue;
+        };
+        safe_url(url)?;
+        let width = number(rate, "width").filter(|v| *v > 0);
+        let height = number(rate, "height").filter(|v| *v > 0);
+        let codec = match number(rate, "isH265") {
+            Some(1) => "hevc",
+            Some(0) => "h264",
+            _ => "unknown",
+        };
+        let format_id = format!(
+            "web-{}x{}-{codec}-{}",
+            width.unwrap_or(0),
+            height.unwrap_or(0),
+            number(rate, "bitRate").unwrap_or(0)
+        );
+        let mut format = video_format(&format_id, url, height, number(rate, "dataSize"));
+        format["width"] = json!(width);
+        format["vcodec"] = json!(codec);
+        format["http_headers"] = json!({"User-Agent":DESKTOP_UA});
+        result.formats.push(format);
+    }
+    if result.formats.is_empty() {
+        return Err(site_fault(
+            "UNSUPPORTED_TRANSPORT",
+            Site::Douyin,
+            "No unencrypted progressive MP4 formats were exposed; DASH and keyed playback are not supported",
+        ));
+    }
+    Ok(result)
 }
-
 #[cfg(test)]
 mod tests {
+    use super::super::mp4::dimensions;
     use super::*;
+    #[test]
+    fn desktop_formats_match_the_work_and_exclude_dash_or_keyed_payloads() {
+        let data = json!({"app":{"videoDetail":{"awemeId":"123","desc":"Test","video":{"bitRateList":[
+            {"format":"mp4","width":1920,"height":1080,"dataSize":12345,"isH265":1,"bitRate":100,"playAddr":[{"src":"https://cdn.example/video.mp4"}]},
+            {"format":"dash","playAddr":["https://cdn.example/video-only.mp4"]},
+            {"format":"mp4","playerAccessKey":"private-test-key","playAddr":["https://cdn.example/keyed.mp4"]}
+        ]}}}});
+        let result = desktop_item(&data, "123").unwrap();
+        assert_eq!(result.formats.len(), 1);
+        assert_eq!(result.formats[0]["width"], 1920);
+        assert_eq!(result.formats[0]["height"], 1080);
+        assert_eq!(result.formats[0]["filesize"], 12345);
+        assert_eq!(result.formats[0]["vcodec"], "hevc");
+        assert!(result.formats[0]["http_headers"].get("Cookie").is_none());
+        assert_eq!(
+            desktop_item(&data, "456").err().unwrap().code,
+            "SOURCE_CHANGED"
+        );
+    }
     #[test]
     fn routes_and_mixed_assets() {
         for url in [

@@ -21,6 +21,9 @@ enum Mode {
     Sequential,
     Unknown,
     BadRange,
+    IgnoreRangesAfterProbe,
+    FullResponseChangedValidator,
+    RangeProbeThenFull,
     Html,
     Image,
     UnknownImage,
@@ -131,7 +134,7 @@ fn serve(
         };
         request.extend_from_slice(&buf[..n]);
     }
-    requests.fetch_add(1, Ordering::Relaxed);
+    let request_number = requests.fetch_add(1, Ordering::Relaxed) + 1;
     let text = String::from_utf8_lossy(&request);
     let range = text.lines().find_map(|line| {
         line.to_ascii_lowercase()
@@ -149,7 +152,21 @@ fn serve(
     let mut end = data.len();
     let mut status = "200 OK";
     let mut extra = String::new();
-    if matches!(mode, Mode::Ranges | Mode::BadRange | Mode::Image)
+    let ignore_range = matches!(
+        mode,
+        Mode::IgnoreRangesAfterProbe | Mode::FullResponseChangedValidator
+    ) && range.is_some()
+        && range.as_deref() != Some("0-0")
+        || matches!(mode, Mode::RangeProbeThenFull) && request_number > 1;
+    if matches!(
+        mode,
+        Mode::Ranges
+            | Mode::BadRange
+            | Mode::Image
+            | Mode::IgnoreRangesAfterProbe
+            | Mode::FullResponseChangedValidator
+            | Mode::RangeProbeThenFull
+    ) && !ignore_range
         && let Some(range) = range
     {
         let (a, b) = range.split_once('-').unwrap();
@@ -180,6 +197,7 @@ fn serve(
         socket,
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nETag: \"v{}\"\r\n{extra}{length}Connection: close\r\n\r\n",
         etag.load(Ordering::Relaxed)
+            + usize::from(ignore_range && matches!(mode, Mode::FullResponseChangedValidator))
     )?;
     for chunk in data[start..end].chunks(32768) {
         if slow {
@@ -233,6 +251,127 @@ async fn parallel_transfer_and_idempotent_resume() {
             .code,
         "ARTIFACT_CHANGED"
     );
+}
+#[tokio::test]
+async fn fresh_whole_file_200_is_safe_but_still_checks_validators() {
+    for mode in [
+        Mode::IgnoreRangesAfterProbe,
+        Mode::FullResponseChangedValidator,
+    ] {
+        let fixture = Fixture::new(mode, 1 << 20, false);
+        let dir = TempDir::new().unwrap();
+        let engine = Engine::open(dir.path().join("state")).unwrap();
+        let result = engine
+            .download(fixture.source(), options(&dir), CancellationToken::new())
+            .await;
+        if matches!(mode, Mode::FullResponseChangedValidator) {
+            let error = result.unwrap_err();
+            assert_eq!(error.code, "SOURCE_CHANGED");
+            assert_eq!(
+                engine
+                    .progress(error.task_id.as_ref().unwrap())
+                    .unwrap()
+                    .durable_bytes,
+                0
+            );
+        } else {
+            let task = result.unwrap();
+            assert_eq!(std::fs::read(task.path).unwrap(), *fixture.data);
+        }
+    }
+}
+#[tokio::test]
+async fn fresh_probe_execution_tolerates_capability_only_changes() {
+    for frozen_plan in [false, true] {
+        let fixture = Fixture::new(Mode::RangeProbeThenFull, 1 << 20, false);
+        let dir = TempDir::new().unwrap();
+        let engine = Engine::open(dir.path().join("state")).unwrap();
+        let probe = engine
+            .probe(fixture.source(), CancellationToken::new())
+            .await
+            .unwrap();
+        assert!(probe.range);
+        let task = if frozen_plan {
+            let plan = engine.plan(&probe.id, options(&dir)).unwrap();
+            engine
+                .execute(&plan.id, CancellationToken::new())
+                .await
+                .unwrap()
+        } else {
+            engine
+                .download_probe(&probe.id, options(&dir), CancellationToken::new())
+                .await
+                .unwrap()
+        };
+        assert_eq!(std::fs::read(task.path).unwrap(), *fixture.data);
+    }
+}
+#[tokio::test]
+async fn a_200_never_substitutes_for_a_parallel_subrange() {
+    let fixture = Fixture::new(Mode::IgnoreRangesAfterProbe, 5 << 20, false);
+    let dir = TempDir::new().unwrap();
+    let engine = Engine::open(dir.path().join("state")).unwrap();
+    let error = engine
+        .download(fixture.source(), options(&dir), CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "SOURCE_CHANGED");
+    assert_eq!(
+        engine
+            .progress(error.task_id.as_ref().unwrap())
+            .unwrap()
+            .durable_bytes,
+        0
+    );
+}
+#[tokio::test]
+async fn a_200_never_appends_to_a_partial_whole_file() {
+    for mode in [Mode::IgnoreRangesAfterProbe, Mode::RangeProbeThenFull] {
+        let fixture = Fixture::new(mode, 5 << 20, true);
+        let dir = TempDir::new().unwrap();
+        let engine = Engine::open(dir.path().join("state")).unwrap();
+        let observer = Engine::open(dir.path().join("state")).unwrap();
+        let cancel = CancellationToken::new();
+        let signal = cancel.clone();
+        let watch = tokio::spawn(async move {
+            for _ in 0..200 {
+                if observer
+                    .tasks()
+                    .unwrap()
+                    .iter()
+                    .any(|task| observer.progress(&task.id).unwrap().durable_bytes > 0)
+                {
+                    signal.cancel();
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            signal.cancel();
+        });
+        let mut opts = options(&dir);
+        opts.connections = 1;
+        let error = engine
+            .download(fixture.source(), opts, cancel)
+            .await
+            .unwrap_err();
+        watch.await.unwrap();
+        assert_eq!(error.code, "CANCELLED");
+        let id = error.task_id.clone().unwrap();
+        let done = engine.progress(&id).unwrap().durable_bytes;
+        assert!(done > 0);
+        let partial = dir.path().join("out").join(format!(".dl-{id}.part"));
+        let before = std::fs::read(&partial).unwrap();
+        assert_eq!(
+            engine
+                .resume(&id, CancellationToken::new())
+                .await
+                .unwrap_err()
+                .code,
+            "SOURCE_CHANGED"
+        );
+        assert_eq!(engine.progress(&id).unwrap().durable_bytes, done);
+        assert_eq!(std::fs::read(partial).unwrap(), before);
+    }
 }
 #[tokio::test]
 async fn sequential_and_empty_files() {

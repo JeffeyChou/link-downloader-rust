@@ -1,8 +1,9 @@
 # Optional media adapter
 
-The Rust core now accepts a page URL as well as a direct file. It tries native HTTP
-first. A page/manifest response can invoke an independently installed `yt-dlp`
-executable. No Python modules are imported and no legacy worker is used.
+The Rust core accepts page URLs and direct files. Supported [native site routes](sites.md)
+run first without yt-dlp. Other URLs try native HTTP; a page/manifest response can
+invoke an independently installed `yt-dlp` executable. No Python business modules
+are imported and no legacy worker is used.
 
 ```sh
 # Executables on PATH, or explicit trusted executable paths:
@@ -20,6 +21,9 @@ export DL_FFMPEG=/path/to/ffmpeg
 - `original`: explicit opt-in to the highest fitting resolution.
 - `audio`: original audio track, not implicit MP3 conversion.
 - `--variant` selects an exact advertised variant, overriding the preset.
+- Known width/height use the shorter display dimension for resolution limits;
+  720×1280 is 720p. Unknown/original-only native-site formats require an exact
+  variant or `original`, rather than inferring dimensions from requested ratios.
 - Metadata estimates are labelled. Actual input track bytes share one budget;
   merged output is also checked, but ffmpeg may transiently write beyond that
   limit before verification. Peak disk usage includes retained input tracks.
@@ -33,7 +37,7 @@ export DL_FFMPEG=/path/to/ffmpeg
   automatic garbage collection is not implemented yet.
 - Collections expose at most 200 entries and require explicit selection. Empty
   selection never means download all. Continuation beyond 200 is not implemented.
-- DRM and live streams are not silently downloaded. Finite unencrypted HLS media
+- Declared DRM and recognized live streams are not silently downloaded. Finite unencrypted HLS media
   playlists are now downloaded natively: each fragment is a regular Rust child
   task, then local TS/fMP4 assembly is remuxed by ffmpeg without re-encoding.
 - HLS requires ENDLIST, at most 4096 fragments and a manifest no larger than 2 MiB.
@@ -72,8 +76,9 @@ headers may otherwise reach unrelated hosts visited during extraction. Therefore
 only User-Agent, Accept and Accept-Language overrides enter that compatibility
 process. Cookie, Authorization, Referer and other caller headers produce the
 explicit blocked error `EXTRACTOR_HEADER_SCOPE` instead of being forwarded globally.
-Use an external/scoped resolver and register its direct HTTP sources. Domain-scoped
-account integration is not yet implemented; old account stores are never imported.
+Use an external/scoped resolver and register its direct HTTP sources. Supported
+native sites have provider-scoped `account.*` operations; the standalone extractor
+does not inherit those cookies. Old account stores are never imported automatically.
 
 Native HTTP requests with authentication or other non-public headers refuse
 cross-origin redirects (`REDIRECT_REJECTED`); re-resolve the destination rather

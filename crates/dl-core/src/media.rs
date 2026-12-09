@@ -306,11 +306,23 @@ pub(crate) fn parse(value: &Value, original: &Source) -> Result<(Probe, Recipe),
         let total = streams
             .iter()
             .try_fold(0u64, |sum, s| sum.checked_add(size(s)?));
-        let height = format.get("height").and_then(Value::as_u64);
+        let width = format
+            .get("width")
+            .and_then(Value::as_u64)
+            .filter(|v| *v > 0);
+        let height = format
+            .get("height")
+            .and_then(Value::as_u64)
+            .filter(|v| *v > 0);
         let label = if audio_only {
             format!("Audio · {ext} · {key}")
         } else {
-            format!("{}p · {ext} · {key}", height.unwrap_or(0))
+            let resolution = match (width, height) {
+                (Some(w), Some(h)) => format!("{w}×{h}"),
+                (_, Some(h)) => format!("{h}p"),
+                _ => "Unknown resolution".into(),
+            };
+            format!("{resolution} · {ext} · {key}")
         };
         let public = Variant {
             id: id.clone(),
@@ -320,6 +332,7 @@ pub(crate) fn parse(value: &Value, original: &Source) -> Result<(Probe, Recipe),
                 .take(180)
                 .collect(),
             extension: ext,
+            width,
             height,
             size: total,
             estimated: streams
@@ -389,7 +402,7 @@ pub fn select<'a>(probe: &'a Probe, options: &Options) -> Result<&'a Variant, Fa
             .iter()
             .filter(|v| {
                 v.audio_only == audio
-                    && v.height.unwrap_or(0) <= ceiling
+                    && v.resolution().unwrap_or(0) <= ceiling
                     && v.supported()
                     && (!v.requires_explicit_quality || options.quality == Quality::Original)
             })
@@ -401,7 +414,7 @@ pub fn select<'a>(probe: &'a Probe, options: &Options) -> Result<&'a Variant, Fa
                 "No supported format matches the quality preset; inspect variants or use an external resolver",
             ));
         }
-        candidates.sort_by_key(|v| (v.height.unwrap_or(0), v.size.unwrap_or(0)));
+        candidates.sort_by_key(|v| (v.resolution().unwrap_or(0), v.size.unwrap_or(0)));
         candidates
             .iter()
             .rev()

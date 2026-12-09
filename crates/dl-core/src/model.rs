@@ -47,6 +47,8 @@ pub struct Variant {
     pub id: String,
     pub label: String,
     pub extension: String,
+    #[serde(default)]
+    pub width: Option<u64>,
     pub height: Option<u64>,
     pub size: Option<u64>,
     pub estimated: bool,
@@ -60,6 +62,11 @@ pub struct Variant {
     pub transport: String,
 }
 impl Variant {
+    /// Resolution presets use the short side when both display dimensions are
+    /// known, so portrait 720x1280 is 720p, not an over-1080p original.
+    pub fn resolution(&self) -> Option<u64> {
+        self.height.map(|h| self.width.map_or(h, |w| w.min(h)))
+    }
     pub fn supported(&self) -> bool {
         self.native_http || self.transport == "hls"
     }

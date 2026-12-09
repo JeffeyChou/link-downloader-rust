@@ -1,0 +1,240 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-09",
+  "platform": "macOS arm64",
+  "backend": "native Rust site resolvers and native HTTP transfers",
+  "qualification": "sampled downloads, not site-wide parity",
+  "timing": "execute excludes browser setup/probe and includes core transfer, sync, hashing and publication; bytes/execute is effective artifact throughput, not wire bandwidth",
+  "verification": "independent full-file SHA-256/size, ffprobe, video beginning/middle/end one-second decode checks or one image frame; not source authenticity or full-frame decoding",
+  "privacy": "no cookies, token-bearing input/CDN URLs, raw pages or local artifact paths are included",
+  "cases": [
+    {
+      "case": "douyin_mobile_anonymous",
+      "site": "douyin",
+      "mode": "anonymous_no_imported_cookies",
+      "max_bytes": 201326592,
+      "execute_seconds": 21.572550624999998,
+      "plan_execute_seconds": 21.583721291,
+      "status": "completed",
+      "bytes": 159299022,
+      "sha256": "e4ef13ce0c5e725386e00201cd1264be60f02d35bbafec2a4132208491b29610",
+      "duration": 1328.318685,
+      "idempotent": true,
+      "effective_mib_s": 7.042254230891818,
+      "validation_flow_seconds": 26.56606275,
+      "streams": [
+        {
+          "codec_name": "h264",
+          "codec_type": "video",
+          "width": 1024,
+          "height": 576
+        },
+        {
+          "codec_name": "aac",
+          "codec_type": "audio"
+        }
+      ],
+      "decode_checks": 3,
+      "binary_profile": "debug",
+      "flow_scope": "plan, execute, independent validation and repeated execute; probe and browser setup excluded"
+    },
+    {
+      "case": "douyin_desktop_guest_balanced",
+      "site": "douyin",
+      "mode": "anonymous_browser_guest_no_account_login",
+      "quality": "balanced",
+      "max_bytes": 201326592,
+      "execute_seconds": 25.458470374999997,
+      "plan_execute_seconds": 25.464524125,
+      "status": "completed",
+      "bytes": 199797473,
+      "sha256": "de1e80e9d2d70ab713dabeb1186fce6512171b21ba8d8b594554f6707777804e",
+      "duration": 1328.318005,
+      "idempotent": true,
+      "effective_mib_s": 7.484413465393488,
+      "validation_flow_seconds": 31.686470042,
+      "streams": [
+        {
+          "codec_name": "aac",
+          "codec_type": "audio"
+        },
+        {
+          "codec_name": "h264",
+          "codec_type": "video",
+          "width": 1920,
+          "height": 1080
+        }
+      ],
+      "decode_checks": 3,
+      "binary_profile": "debug",
+      "flow_scope": "plan, execute, independent validation and repeated execute; probe and browser setup excluded"
+    },
+    {
+      "case": "xiaohongshu_video",
+      "site": "xiaohongshu",
+      "kind": "video",
+      "max_bytes": 33554432,
+      "probe_seconds": 1.580572375,
+      "execute_seconds": 0.46323754100000003,
+      "status": "completed",
+      "validation_flow_seconds": 2.5101159170000003,
+      "artifacts": [
+        {
+          "bytes": 1152616,
+          "sha256": "f022f330928ea5ec48d779d9a92e88958332f5f42cc3e779b8d6c32ab31863bd",
+          "duration": 42.004898,
+          "streams": [
+            {
+              "codec_name": "h264",
+              "codec_type": "video",
+              "width": 592,
+              "height": 1288
+            },
+            {
+              "codec_name": "aac",
+              "codec_type": "audio"
+            }
+          ],
+          "decode_checks": 3
+        }
+      ],
+      "idempotent": true,
+      "session": "fresh user-authorized session and current token-bearing links; anonymous access with those same links not established",
+      "binary_profile": "debug",
+      "flow_scope": "probe, plan, execute, independent validation and repeated execute"
+    },
+    {
+      "case": "xiaohongshu_image",
+      "site": "xiaohongshu",
+      "kind": "gallery",
+      "selected_entries": 1,
+      "total_entries": 1,
+      "max_bytes": 33554432,
+      "execute_seconds": 1.2402255,
+      "status": "completed",
+      "charged_bytes": 49163,
+      "idempotent": true,
+      "validation_flow_seconds": 1.3403395,
+      "artifacts": [
+        {
+          "bytes": 49163,
+          "sha256": "d730c91dcae81387b1d15301bd1213db06265b08ea3474df34e56cf85d23596b",
+          "decode_checked": true,
+          "streams": [
+            {
+              "codec_name": "mjpeg",
+              "width": 1080,
+              "height": 1440
+            }
+          ]
+        }
+      ],
+      "session": "fresh user-authorized session and current token-bearing links; anonymous access with those same links not established",
+      "binary_profile": "debug",
+      "flow_scope": "execute a previously planned batch, independent validation and repeated execute"
+    },
+    {
+      "case": "xiaohongshu_selected_gallery",
+      "site": "xiaohongshu",
+      "kind": "multi_image_gallery",
+      "total_entries": 9,
+      "selected_entries": 3,
+      "max_bytes": 16777216,
+      "execute_seconds": 1.0626134999999999,
+      "status": "completed",
+      "charged_bytes": 497744,
+      "idempotent": true,
+      "validation_flow_seconds": 3.0410449159999997,
+      "artifacts": [
+        {
+          "bytes": 160795,
+          "sha256": "7cb7d460a43086ae8e65b78df4a1e5e0e23827c538e64d0ccdb052e74b2e92ee",
+          "decode_checked": true,
+          "streams": [
+            {
+              "codec_name": "mjpeg",
+              "width": 1080,
+              "height": 1528
+            }
+          ]
+        },
+        {
+          "bytes": 178577,
+          "sha256": "ebb33408a0bc0fa531ac58f11a5d699e201c2a08de58b0063ada45820061736a",
+          "decode_checked": true,
+          "streams": [
+            {
+              "codec_name": "mjpeg",
+              "width": 1080,
+              "height": 1528
+            }
+          ]
+        },
+        {
+          "bytes": 158372,
+          "sha256": "80d1e162617c3230805379d1f8258296edcb76b0c9563df91358f36152bc2dbf",
+          "decode_checked": true,
+          "streams": [
+            {
+              "codec_name": "mjpeg",
+              "width": 1080,
+              "height": 1528
+            }
+          ]
+        }
+      ],
+      "session": "fresh user-authorized session and current token-bearing links; anonymous access with those same links not established",
+      "binary_profile": "debug",
+      "flow_scope": "expand three entries, batch plan, execute, independent validation and repeated execute; note probe excluded"
+    },
+    {
+      "case": "wechat_explicit_h264",
+      "site": "wechat",
+      "authenticated_user_scan": true,
+      "max_bytes": 33554432,
+      "status": "completed",
+      "execute_seconds": 1.032792583,
+      "plan_execute_seconds": 1.037881291,
+      "bytes": 1282702,
+      "sha256": "f8d9778f4debe8528c687704c1a38fbaa88ba38052cdde77a365f98b5f628660",
+      "validation_flow_seconds": 1.360610125,
+      "effective_mib_s": 1.1844391343803151,
+      "duration": 9.633991,
+      "idempotent": true,
+      "streams": [
+        {
+          "codec_name": "h264",
+          "codec_type": "video",
+          "width": 720,
+          "height": 1280
+        },
+        {
+          "codec_name": "aac",
+          "codec_type": "audio"
+        }
+      ],
+      "decode_checks": 3,
+      "binary_profile": "release before dimension-probe refinements",
+      "flow_scope": "plan, execute, independent validation and repeated execute; probe and browser setup excluded"
+    },
+    {
+      "case": "wechat_balanced_one_call",
+      "status": "completed",
+      "operation": "download",
+      "quality": "balanced (default)",
+      "allow_unknown": false,
+      "bytes": 1282702,
+      "sha256": "f8d9778f4debe8528c687704c1a38fbaa88ba38052cdde77a365f98b5f628660",
+      "download_wall_seconds": 3.080141459,
+      "matches_independently_decoded_artifact": true,
+      "binary_profile": "debug",
+      "flow_scope": "one-call download wall time including native probe; independent decoding is established by matching the separately verified artifact"
+    }
+  ],
+  "unqualified": [
+    "Douyin galleries/music and Live Photo",
+    "Xiaohongshu Live Photo and anonymous use of the same complete links",
+    "encrypted, paid, private and live formats",
+    "site-wide availability, remote CI, MSRV and other operating systems"
+  ]
+}

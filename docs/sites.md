@@ -6,19 +6,26 @@ budgets, media recipes and private SQLite state. No legacy vdl/pandl module is
 called. These routes do not require yt-dlp; ffmpeg remains needed where the
 existing media pipeline requires it.
 
-**Implementation is not live-site qualification. None of these three adapters
-has yet passed a full real-site download with this revision.** See the dated
-observations below. `capabilities.site_adapters` reports this explicitly.
+**All three adapters now have sampled real-download evidence, not site-wide
+qualification.** Douyin video, Xiaohongshu video/images, and an unencrypted
+Channels video passed independent hash and decode checks. Live Photo, Douyin
+galleries/music, private/paid content and broad account coverage are not qualified.
+See the observations below and [sanitized results](native-site-results.json).
+`capabilities.site_adapters` separates implemented media from verified samples.
 
 ## Routes and selection
 
 - Douyin: v.douyin.com short links, video/note/slides paths, and `modal_id`.
-  Anonymous mobile share-page bootstrap comes first. Missing page data is
-  `SITE_CHANGED`, not proof that login is required or the work was deleted.
-  A maximum of three bootstrap requests is made. Video candidates request at
-  most 64 KiB each to inspect MP4 dimensions, including rotation; requested
-  quality names are not treated as measured dimensions. Original and unverified
-  native-site formats require an exact variant choice or `quality=original`.
+  With no saved cookies, the anonymous mobile share-page bootstrap comes first,
+  with at most three requests. A saved site-scoped session, including anonymous
+  browser guest cookies, also enables the desktop modal-page JSON route. Its
+  progressive formats use provider-declared dimensions/sizes; DASH and declared
+  player decryption keys are excluded. Expired desktop guest cookies can fall
+  back to the mobile path. Missing page data is `SITE_CHANGED`, not proof that
+  login is required or the work was deleted. Mobile video candidates request at
+  most 64 KiB each to inspect MP4 dimensions, including rotation; requested ratio
+  names are not treated as measured dimensions. Original and unverified formats
+  require an exact variant choice or `quality=original`.
 - Xiaohongshu/Rednote: xhslink.com links and full explore/discovery/item or
   user/profile note routes. Keep complete share query parameters. A bare old
   note ID may not be accessible. Video streams, image galleries and available
@@ -37,7 +44,11 @@ observations below. `capabilities.site_adapters` reports this explicitly.
 Galleries become collections, including separately selectable Live Photo motion
 assets and, for Douyin, music where supplied. Use `expand`, then an explicit
 batch selection. Empty selection is never all. Image names/extensions come from
-available metadata, not an assertion of original image quality.
+available metadata, not an assertion of original image quality. Blank captions
+fall back to work IDs; generated titles leave room for distinct indexes and
+extensions. A CDN hostname containing `webpic` does not imply WebP encoding.
+Known portrait resolution uses the shorter display dimension: 720×1280 is 720p.
+Channels also uses bounded cookie-free MP4 prefix inspection for dimensions.
 
 Native site `source.refresh` reuses the same provider resolver, then applies the
 existing exact-variant/validator checks. Refresh still cannot replace an entire
@@ -69,7 +80,10 @@ accepts `{ "site": "wechat", "cookies": [...] }`. Each cookie has `name`,
 `value`, `domain`, optional `path` (default `/`), `secure` (default true),
 `expires` (Unix seconds; absent/nonpositive means session), and `httpOnly`.
 `api describe` includes its schema. Unknown fields are rejected; remove browser
-export fields such as `sameSite`. Do not paste real cookies into shell arguments,
+export fields such as `sameSite`. Omit unnamed browser cookies; names must be
+nonempty HTTP tokens. Printable quoted/JSON values are preserved, while semicolons
+and controls remain rejected. Guest cookies can expire without any account login
+having occurred. Do not paste real cookies into shell arguments,
 chat, reports or fixtures. Protect the import file and remove it when no longer
 needed; file removal is not a secure-erasure promise.
 
@@ -77,7 +91,11 @@ needed; file removal is not a secure-erasure promise.
 - Douyin accepts douyin.com/iesdouyin.com domains; Xiaohongshu accepts
   xiaohongshu.com/rednote.com. WeChat accepts yuanbao.tencent.com and its
   subdomains, or exactly channels.weixin.qq.com. Broad `.qq.com` and
-  `.tencent.com` imports are refused.
+  `.tencent.com` imports are refused. A browser frontend may export cookies
+  applicable to `https://yuanbao.tencent.com/` and explicitly narrow their domain
+  to **host-only** `yuanbao.tencent.com` before import. Do not discard applicable
+  parent-domain SSO cookies merely because their original scope is broader, and
+  never import unrelated browser cookies or broaden their scope.
 - Metadata requests additionally require an exact provider-host allowlist,
   HTTPS and default port. Cookie paths, host-only scope and expiration apply.
 - No account cookies are copied into media/CDN Sources or preview headers.
@@ -102,27 +120,56 @@ distinguish route/content issues. `SITE_CHANGED` means expected protocol data
 was absent or malformed. `COOKIE_SCOPE` refuses a credential boundary violation.
 These errors never include raw response bodies, cookie values or playback tokens.
 
-## Live observations, 2026-12-09 (macOS)
+## Live observations, 2026-12-09 (macOS arm64)
 
-All initial attempts used fresh, anonymous state. Evidence stays under ignored
-`work/site-adapter-check/`; it contains private share parameters and must not be
-committed.
+Private input URLs, cookies, raw pages, state and artifacts stay under ignored
+`work/site-adapter-check/` (directory mode 0700). No old repository account was
+read or migrated. Chrome/Playwright were already installed; no tool was installed
+automatically. The browser only supplied explicitly authorized sessions/links;
+Rust resolved metadata and downloaded bytes. Yuanbao conversations were not read.
 
-- Douyin's previously working modal work was routed natively, but three mobile
-  share-page requests exposed loader data without `videoInfoRes`. The adapter
-  returned `SITE_CHANGED`. A separate fresh installed-Chrome mobile context also
-  showed “抱歉出错了 / 请尝试在抖音内观看”. A diagnostic public item API request
-  returned status 11110 (`encrypt_data_miss`). This is **not a restored anonymous
-  download**, nor evidence that all Douyin content requires an account. The
-  current response/protocol gap remains open.
-- A fresh installed-Chrome anonymous Xiaohongshu homepage redirected to Rednote
-  and exposed 18 current note links. Three complete links were passed privately
-  to the native resolver; all redirected to login and returned `AUTH_REQUIRED`.
-  This is stronger evidence than the old expired cake URL, but no authenticated
-  video/gallery download has yet been verified.
-- Channels without a session returns `AUTH_REQUIRED` before any network request.
-  A new isolated Yuanbao browser login was opened for user QR authorization.
-  No prior saved account was imported. Authorized parse/feed/download testing
-  remains pending the user's scan and session capture.
+| Sample | Session and selection | Verified artifact |
+| --- | --- | --- |
+| Douyin work `7715349793358335251`, mobile | New state, zero imported cookies before/after; balanced, 192 MiB cap | 159,299,022 B, 1024×576 H.264 + AAC, 1328.319 s |
+| Same Douyin work, desktop | Fresh anonymous browser guest cookies, no account login; balanced, 192 MiB cap | 199,797,473 B, 1920×1080 H.264 + AAC, 1328.318 s |
+| Xiaohongshu video | Authorized fresh session and current token-bearing note URL; 32 MiB cap | 1,152,616 B, 592×1288 H.264 + AAC, 42.005 s |
+| Xiaohongshu image note | Explicit one-image selection | 49,163 B, 1080×1440 JPEG |
+| Another Xiaohongshu gallery | Explicitly select three of nine entries; 16 MiB combined cap | Three 1080×1528 JPEGs, 497,744 B total |
+| Channels `ADnxhdolX4` | Authorized fresh Yuanbao QR session; explicit H.264 and separately default-balanced download | 1,282,702 B, 720×1280 H.264 + AAC, 9.634 s; same SHA-256 in both flows |
 
-Offline parser, scope, quality and SDK tests do not replace these live gates.
+Each listed video passed full-file independent SHA-256/size comparison, ffprobe,
+and one-second decode checks at the beginning, middle and end. Images passed
+full-file hashes and single-frame decoding. Frozen plans/batches were executed
+again without creating different artifacts. The Channels one-call balanced
+result matched the independently decoded explicit-format artifact.
+
+Earlier failures remain useful context, but are not the current outcome:
+
+- Initially Douyin share pages lacked `videoInfoRes`; a public item API returned
+  `11110 / encrypt_data_miss`. A later fresh zero-cookie native run exposed the
+  mobile data and completed. The earlier intermittent absence is not fully
+  explained, and was never evidence of deletion or mandatory login. Desktop
+  modal SSR is now also qualified with fresh anonymous guest cookies; stale
+  guest cookies did not expose the same metadata. The canonical desktop page's
+  data script did not contain the same selected-work record as the modal page.
+- The first 18 Rednote discovery links **lacked share query tokens**. The earlier
+  description of them as complete links was incorrect. Success used current
+  full token-bearing links with the authorized session. This does not establish
+  whether those same complete links also work anonymously. Exact empty
+  `new Map([])` state literals are normalized without executing JavaScript.
+- The first Yuanbao import dropped applicable parent-domain SSO cookies and got
+  HTTP 401. Host-only narrowing of applicable cookies fixed the import; native
+  parse/feed/download then succeeded. Cookies never reached the media CDN.
+
+A CDN may answer a fresh whole-file Range with 200. Acceptance is restricted to
+zero progress, a single whole-file range, known total size and unchanged
+validators/length. It never permits appending 200 to retained bytes or accepting
+200 for a parallel subrange. A range-capability-only change is tolerated for
+fresh execution/zero-progress retry, not retained-data resume or explicit source
+replacement. Size and validators are still checked before transfer.
+
+Timings and hashes are in `native-site-results.json`. Execute time includes core
+verification/publication and is not wire time; artifact bytes divided by execute
+time is effective throughput, not bandwidth. Browser setup and probe timings
+are not folded into execute. These single-host samples do not establish source
+authenticity, site-wide parity, Windows/Linux/MSRV or remote-CI qualification.

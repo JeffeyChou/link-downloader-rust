@@ -191,3 +191,53 @@ strict Clippy, formatting, and all 12 Python SDK/PTY/HLS tests against both debu
 and rebuilt release executables. These include scoped-account privacy and schema
 regressions. Rust LSP is unavailable; Cargo is the Rust validation authority.
 No remote CI, minimum-toolchain, Linux/Windows or live-site success is implied.
+
+
+## Native-site live acceptance follow-up (2026-12-09)
+
+This supersedes the pending-native-site observations above, not the unrelated
+protocol/platform backlog.
+
+- Douyin: the same work completed from a new state with zero imported cookies
+  (1024×576 H.264/AAC, 159,299,022 B). Fresh anonymous browser guest cookies,
+  without an account login, also enabled the desktop modal SSR route and a
+  default-balanced 1920×1080 download (199,797,473 B, 192 MiB cap). Earlier missing
+  mobile metadata was intermittent and is not fully explained; no mandatory
+  login or deletion claim was made. Guest cookies can expire.
+- Xiaohongshu: a current full token-bearing link with the authorized session
+  completed a 42-second portrait video. One image note and an explicit three-of-nine
+  image selection also completed. Initial Rednote discovery links lacked share
+  tokens; the previous description of those links as complete was incorrect.
+- Channels: a fresh, user-authorized Yuanbao session completed an unencrypted
+  720×1280 H.264/AAC video. Applicable parent-domain SSO cookies were narrowed
+  to the exact Yuanbao host. Default-balanced one-call download also succeeded.
+  No old accounts or Yuanbao conversations were read.
+- Every video has an independent full-file hash, ffprobe metadata and three
+  decode spot checks. Images have hashes and frame decoding. Frozen plans and
+  selected batches remain idempotent. These checks do not establish source
+  authenticity or full-site parity.
+
+Live-driven fixes include safe zero-progress whole-file HTTP 200 handling;
+range-capability-only tolerance before retained bytes exist; cookie JSON-value
+round trips without attribute injection; a shared bounded MP4 prefix inspector;
+portrait resolution; exact empty-Map/URI-encoded JSON parsing without JS
+execution; one-time gallery registration; filename suffix preservation and
+blank-title fallback. Private metadata and cookies remain outside Git and public
+responses. No metadata cookies are sent to media/CDN requests.
+
+Local final gates: 65 ordinary Rust tests and the explicit real-ffmpeg integration
+passed, as did formatting, strict Clippy, diff checks, and all 12 Python SDK/PTY/
+real-HLS tests against both debug and rebuilt release. The final release also
+checked eight distinct recorded artifact hashes through completed-task resume
+without new tasks, then performed fresh one-call WeChat and Xiaohongshu downloads
+with `allow_unknown=false`; both matched the independently decoded artifacts.
+See [native-site-results.json](native-site-results.json),
+[native-site-release-smoke.json](native-site-release-smoke.json) and
+[sites.md](sites.md) for scoped evidence and timing definitions.
+
+Rust LSP remains unavailable; Cargo is the Rust validation authority. Locked
+package metadata declares no dependency MSRV above 1.89, but 1.89 itself was not
+run. No remote CI, Linux/Windows qualification or publication was performed.
+Live Photo, Douyin image/music samples, private/paid/encrypted/live content,
+generic extractor collection loops, automatic embedded QR login, Gopeed and the
+other protocol providers remain outside this completed sample-level milestone.

@@ -49,6 +49,10 @@ impl Engine {
             ("docs/jobs.md", include_str!("../../../docs/jobs.md")),
             ("docs/sites.md", include_str!("../../../docs/sites.md")),
             (
+                "docs/native-site-results.json",
+                include_str!("../../../docs/native-site-results.json"),
+            ),
+            (
                 "tools/select_small.py",
                 include_str!("../../../examples/select_small.py"),
             ),
@@ -85,6 +89,7 @@ mod tests {
         engine.init_workspace(&path).unwrap();
         assert!(path.join("sdk/downloader.py").exists());
         assert!(path.join("tools/select_small.py").exists());
+        assert!(path.join("docs/native-site-results.json").exists());
         fs::write(path.join("mine"), "preserve").unwrap();
         assert_eq!(
             engine.init_workspace(&path).unwrap_err().code,
