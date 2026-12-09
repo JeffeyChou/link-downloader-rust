@@ -1,0 +1,198 @@
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, path::PathBuf};
+
+pub const SCHEMA_VERSION: &str = "1";
+pub const DEFAULT_BUDGET: u64 = 1 << 30;
+
+/// Input to native HTTP transfer or output of an external source resolver.
+/// URLs and credential headers stay in private state, never public probe output.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Source {
+    pub url: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub headers: BTreeMap<String, String>,
+}
+impl Source {
+    pub fn url(url: String) -> Self {
+        Self {
+            url,
+            name: None,
+            headers: BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Probe {
+    pub id: String,
+    pub name: String,
+    pub size: Option<u64>,
+    pub range: bool,
+    pub content_type: String,
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Options {
+    #[serde(default = "default_output")]
+    pub output: PathBuf,
+    #[serde(default = "default_budget")]
+    pub max_bytes: u64,
+    #[serde(default = "default_connections")]
+    pub connections: usize,
+    #[serde(default)]
+    pub allow_unknown: bool,
+}
+fn default_output() -> PathBuf {
+    PathBuf::from(".")
+}
+fn default_budget() -> u64 {
+    DEFAULT_BUDGET
+}
+fn default_connections() -> usize {
+    8
+}
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            output: default_output(),
+            max_bytes: default_budget(),
+            connections: default_connections(),
+            allow_unknown: false,
+        }
+    }
+}
+impl Options {
+    pub fn validate(&self) -> Result<(), Fault> {
+        if !(1..=32).contains(&self.connections) || self.max_bytes == 0 {
+            return Err(Fault::new(
+                "INVALID_ARGUMENT",
+                "policy",
+                "connections must be 1..32 and max_bytes must be positive",
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Queued,
+    Downloading,
+    Paused,
+    Failed,
+    Finalizing,
+    Completed,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Artifact {
+    pub path: PathBuf,
+    pub size: u64,
+    pub sha256: String,
+    pub verification: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Task {
+    pub id: String,
+    pub probe_id: String,
+    pub status: Status,
+    pub path: PathBuf,
+    pub options: Options,
+    pub artifacts: Vec<Artifact>,
+    pub last_error: Option<String>,
+}
+#[derive(Clone, Debug)]
+pub(crate) struct Segment {
+    pub index: usize,
+    pub start: u64,
+    /// Exclusive end. None for a sequential source whose size is unknown.
+    pub end: Option<u64>,
+    pub done: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Attempt {
+    pub component: String,
+    pub outcome: String,
+}
+#[derive(Clone, Debug, Serialize)]
+#[serde(transparent)]
+pub struct Fault(Box<FaultDetails>);
+
+#[derive(Clone, Debug, Serialize)]
+pub struct FaultDetails {
+    pub code: String,
+    pub stage: String,
+    pub message: String,
+    pub cause_chain: Vec<String>,
+    pub attempts: Vec<Attempt>,
+    pub task_id: Option<String>,
+    pub probe_id: Option<String>,
+    pub docs_refs: Vec<String>,
+}
+impl std::ops::Deref for Fault {
+    type Target = FaultDetails;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+impl std::ops::DerefMut for Fault {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+impl Fault {
+    pub fn new(code: &str, stage: &str, message: &str) -> Self {
+        Self(Box::new(FaultDetails {
+            code: code.into(),
+            stage: stage.into(),
+            message: message.into(),
+            cause_chain: vec![],
+            attempts: vec![],
+            task_id: None,
+            probe_id: None,
+            docs_refs: vec!["docs/rust-core.md".into()],
+        }))
+    }
+    pub fn cause(mut self, cause: impl ToString) -> Self {
+        self.cause_chain.push(cause.to_string());
+        self
+    }
+    pub fn io(stage: &str, e: std::io::Error) -> Self {
+        Self::new("IO_ERROR", stage, "Local filesystem operation failed").cause(e)
+    }
+    pub fn network(stage: &str, e: reqwest::Error) -> Self {
+        Self::new("NETWORK_ERROR", stage, "HTTP request failed").cause(e.without_url())
+    }
+    pub fn cancelled() -> Self {
+        Self::new(
+            "CANCELLED",
+            "transfer",
+            "Transfer cancelled; checkpoints retained",
+        )
+    }
+    pub fn blocked(&self) -> bool {
+        matches!(
+            self.code.as_str(),
+            "BUSY"
+                | "BUDGET_EXCEEDED"
+                | "SIZE_UNKNOWN"
+                | "NEEDS_EXTRACTOR"
+                | "NOT_IMPLEMENTED"
+                | "OUTPUT_EXISTS"
+        )
+    }
+}
+impl std::fmt::Display for Fault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)
+    }
+}
+impl std::error::Error for Fault {}

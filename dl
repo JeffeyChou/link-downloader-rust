@@ -1,0 +1,12 @@
+#!/bin/sh
+# Rust source-tree launcher. Never silently fall back to the frozen Go prototype.
+set -eu
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if [ -x "$ROOT/target/release/dl" ]; then
+  exec "$ROOT/target/release/dl" "$@"
+fi
+if [ -x "$ROOT/target/debug/dl" ]; then
+  exec "$ROOT/target/debug/dl" "$@"
+fi
+echo 'Build first: cargo build -p dl-cli (or ./scripts/build-dl.sh for release)' >&2
+exit 1

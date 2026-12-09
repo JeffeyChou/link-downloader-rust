@@ -1,0 +1,426 @@
+//! One Rust state owner and native transfer engine. No Go/Python business modules,
+//! model calls or autonomous agent loop. Frontends compose these public operations.
+mod http;
+pub mod model;
+mod store;
+mod transfer;
+
+use model::{Artifact, Fault, Options, Probe, Segment, Source, Status, Task};
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+use tokio::{
+    fs::{self, OpenOptions},
+    io::AsyncReadExt,
+};
+use tokio_util::sync::CancellationToken;
+
+pub struct Engine {
+    store: store::Store,
+    client: reqwest::Client,
+}
+impl Engine {
+    pub fn open(home: impl AsRef<Path>) -> Result<Self, Fault> {
+        Ok(Self {
+            store: store::Store::open(home.as_ref())?,
+            client: http::client()?,
+        })
+    }
+    pub async fn probe(&self, source: Source, cancel: CancellationToken) -> Result<Probe, Fault> {
+        let _guard = self.store.lock()?;
+        self.inspect(&source, &cancel).await
+    }
+    async fn inspect(&self, source: &Source, cancel: &CancellationToken) -> Result<Probe, Fault> {
+        let probe = http::inspect(&self.client, source, cancel).await?;
+        self.store.put_probe(&probe, source)?;
+        Ok(probe)
+    }
+    /// Convenience tool: all common native-HTTP business steps in one call.
+    pub async fn download(
+        &self,
+        source: Source,
+        options: Options,
+        cancel: CancellationToken,
+    ) -> Result<Task, Fault> {
+        options.validate()?;
+        let _guard = self.store.lock()?;
+        let probe = self.inspect(&source, &cancel).await?;
+        self.start(probe, source, options, cancel).await
+    }
+    /// Consume a saved probe, e.g. one selected by a TUI or external script.
+    pub async fn download_probe(
+        &self,
+        id: &str,
+        options: Options,
+        cancel: CancellationToken,
+    ) -> Result<Task, Fault> {
+        options.validate()?;
+        let _guard = self.store.lock()?;
+        let (probe, source) = self.store.probe(id)?;
+        let fresh = http::inspect(&self.client, &source, &cancel).await?;
+        check_source(&probe, &fresh)?;
+        self.start(probe, source, options, cancel).await
+    }
+    async fn start(
+        &self,
+        probe: Probe,
+        source: Source,
+        options: Options,
+        cancel: CancellationToken,
+    ) -> Result<Task, Fault> {
+        if probe.size.is_some_and(|size| size > options.max_bytes) {
+            return Err(with_probe(
+                Fault::new(
+                    "BUDGET_EXCEEDED",
+                    "policy",
+                    "Source is larger than the byte budget",
+                ),
+                &probe,
+            ));
+        }
+        if probe.size.is_none() && !options.allow_unknown {
+            return Err(with_probe(
+                Fault::new(
+                    "SIZE_UNKNOWN",
+                    "policy",
+                    "Explicitly allow unknown sizes to download under a runtime limit",
+                ),
+                &probe,
+            ));
+        }
+        let output = std::path::absolute(&options.output).map_err(|e| Fault::io("prepare", e))?;
+        fs::create_dir_all(&output)
+            .await
+            .map_err(|e| Fault::io("prepare", e))?;
+        let path = output.join(&probe.name);
+        if fs::symlink_metadata(&path).await.is_ok() {
+            return Err(with_probe(
+                Fault::new(
+                    "OUTPUT_EXISTS",
+                    "prepare",
+                    "Destination already exists; use another output directory",
+                ),
+                &probe,
+            ));
+        }
+        let task = Task {
+            id: uuid::Uuid::new_v4().to_string(),
+            probe_id: probe.id.clone(),
+            status: Status::Queued,
+            path,
+            options,
+            artifacts: vec![],
+            last_error: None,
+        };
+        let segments = split(
+            probe.size,
+            if probe.range {
+                task.options.connections
+            } else {
+                1
+            },
+        );
+        self.store.create_task(&task, &segments)?;
+        self.run(task, probe, source, cancel, false).await
+    }
+    pub fn tasks(&self) -> Result<Vec<Task>, Fault> {
+        self.store.tasks()
+    }
+    pub fn task(&self, id: &str) -> Result<Task, Fault> {
+        self.store.task(id)
+    }
+    pub async fn resume(&self, id: &str, cancel: CancellationToken) -> Result<Task, Fault> {
+        let _guard = self.store.lock()?;
+        let task = self.store.task(id)?;
+        if matches!(task.status, Status::Completed) {
+            for artifact in &task.artifacts {
+                let (size, digest) = hash(&artifact.path).await?;
+                if size != artifact.size || digest != artifact.sha256 {
+                    return Err(Fault::new(
+                        "ARTIFACT_CHANGED",
+                        "verify",
+                        "Completed output has changed",
+                    ));
+                }
+            }
+            return Ok(task);
+        }
+        let (probe, source) = self.store.probe(&task.probe_id)?;
+        if matches!(task.status, Status::Finalizing) {
+            return self.finalize(task).await;
+        }
+        let fresh = http::inspect(&self.client, &source, &cancel).await?;
+        check_source(&probe, &fresh)?;
+        self.run(task, probe, source, cancel, true).await
+    }
+    async fn run(
+        &self,
+        mut task: Task,
+        probe: Probe,
+        source: Source,
+        cancel: CancellationToken,
+        resume: bool,
+    ) -> Result<Task, Fault> {
+        let result = self
+            .transfer(&mut task, probe, source, cancel, resume)
+            .await;
+        match result {
+            Ok(()) => self.finalize(task).await,
+            Err(mut fault) => {
+                task.status = if fault.code == "CANCELLED" {
+                    Status::Paused
+                } else {
+                    Status::Failed
+                };
+                task.last_error = Some(fault.code.clone());
+                self.store.save_task(&task)?;
+                fault.task_id = Some(task.id);
+                fault.probe_id = Some(task.probe_id);
+                Err(fault)
+            }
+        }
+    }
+    async fn transfer(
+        &self,
+        task: &mut Task,
+        probe: Probe,
+        source: Source,
+        cancel: CancellationToken,
+        resume: bool,
+    ) -> Result<(), Fault> {
+        let partial = partial_path(task);
+        let mut segments = self.store.segments(&task.id)?;
+        let exists = fs::symlink_metadata(&partial).await;
+        if exists.as_ref().is_ok_and(|m| !m.is_file()) {
+            return Err(Fault::new(
+                "UNSAFE_PATH",
+                "prepare",
+                "Partial file is not a regular file",
+            ));
+        }
+        let mut open = OpenOptions::new();
+        open.read(true).write(true);
+        if exists.is_err() {
+            if resume && segments.iter().any(|s| s.done > 0) {
+                return Err(Fault::new(
+                    "PARTIAL_MISSING",
+                    "prepare",
+                    "Checkpointed file is missing",
+                ));
+            }
+            open.create_new(true);
+        }
+        let file = open
+            .open(&partial)
+            .await
+            .map_err(|e| Fault::io("prepare", e))?;
+        let can_resume = probe.range && (probe.etag.is_some() || probe.last_modified.is_some());
+        if !can_resume || !resume {
+            file.set_len(0).await.map_err(|e| Fault::io("prepare", e))?;
+            for segment in &mut segments {
+                segment.done = 0;
+                self.store.checkpoint(&task.id, segment)?;
+            }
+        } else {
+            let length = file
+                .metadata()
+                .await
+                .map_err(|e| Fault::io("prepare", e))?
+                .len();
+            if segments
+                .iter()
+                .any(|s| s.done > 0 && s.start + s.done > length)
+            {
+                return Err(Fault::new(
+                    "PARTIAL_CHANGED",
+                    "prepare",
+                    "Partial file is shorter than its checkpoints",
+                ));
+            }
+        }
+        if let Some(size) = probe.size {
+            file.set_len(size)
+                .await
+                .map_err(|e| Fault::io("prepare", e))?;
+        }
+        file.sync_all().await.map_err(|e| Fault::io("prepare", e))?;
+        drop(file);
+        task.status = Status::Downloading;
+        task.last_error = None;
+        self.store.save_task(task)?;
+        transfer::Transfer {
+            client: self.client.clone(),
+            store: self.store.clone(),
+            task_id: task.id.clone(),
+            source,
+            probe,
+            partial,
+            max_bytes: task.options.max_bytes,
+            cancel: cancel.child_token(),
+        }
+        .run(segments)
+        .await?;
+        task.status = Status::Finalizing;
+        self.store.save_task(task)?;
+        Ok(())
+    }
+    async fn finalize(&self, task: Task) -> Result<Task, Fault> {
+        let id = task.id.clone();
+        let probe_id = task.probe_id.clone();
+        self.publish(task).await.map_err(|mut fault| {
+            fault.task_id = Some(id);
+            fault.probe_id = Some(probe_id);
+            fault
+        })
+    }
+    async fn publish(&self, mut task: Task) -> Result<Task, Fault> {
+        let partial = partial_path(&task);
+        let (size, digest) = hash(&partial).await?;
+        if size > task.options.max_bytes {
+            return Err(Fault::new(
+                "BUDGET_EXCEEDED",
+                "verify",
+                "Completed file exceeds budget",
+            ));
+        }
+        let artifact = Artifact {
+            path: task.path.clone(),
+            size,
+            sha256: digest.clone(),
+            verification: "local-sha256; no origin checksum supplied".into(),
+        };
+        // Persist expected artifact before publishing. A crash after linking can
+        // be recovered only if final output still matches these bytes.
+        task.artifacts = vec![artifact];
+        task.status = Status::Finalizing;
+        self.store.save_task(&task)?;
+        match fs::hard_link(&partial, &task.path).await {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let (actual_size, actual_hash) = hash(&task.path).await?;
+                if actual_size != size || actual_hash != digest {
+                    return Err(Fault::new(
+                        "OUTPUT_EXISTS",
+                        "finalize",
+                        "Another file occupies the destination; it was not overwritten",
+                    ));
+                }
+            }
+            Err(e) => return Err(Fault::io("finalize", e)),
+        }
+        // Persist the new directory entry before committing completed state.
+        #[cfg(unix)]
+        if let Some(parent) = task.path.parent() {
+            std::fs::File::open(parent)
+                .and_then(|directory| directory.sync_all())
+                .map_err(|e| Fault::io("finalize", e))?;
+        }
+        task.status = Status::Completed;
+        task.last_error = None;
+        self.store.save_task(&task)?;
+        // The output and completed state are durable before our staging name is removed.
+        let _ = fs::remove_file(partial).await;
+        Ok(task)
+    }
+}
+fn with_probe(mut fault: Fault, probe: &Probe) -> Fault {
+    fault.probe_id = Some(probe.id.clone());
+    fault
+}
+fn partial_path(task: &Task) -> PathBuf {
+    task.path.with_file_name(format!(".dl-{}.part", task.id))
+}
+fn check_source(old: &Probe, fresh: &Probe) -> Result<(), Fault> {
+    if old.size != fresh.size
+        || old.range != fresh.range
+        || old.etag != fresh.etag
+        || old.last_modified != fresh.last_modified
+    {
+        return Err(Fault::new(
+            "SOURCE_CHANGED",
+            "resume",
+            "Source metadata/validator changed; create a new task rather than append incompatible bytes",
+        ));
+    }
+    Ok(())
+}
+fn split(size: Option<u64>, connections: usize) -> Vec<Segment> {
+    let Some(size) = size else {
+        return vec![Segment {
+            index: 0,
+            start: 0,
+            end: None,
+            done: 0,
+        }];
+    };
+    let count = connections.min((size / (1 << 20)).max(1) as usize).max(1);
+    let chunk = size.div_ceil(count as u64);
+    (0..count)
+        .map(|index| {
+            let start = index as u64 * chunk;
+            Segment {
+                index,
+                start,
+                end: Some((start + chunk).min(size)),
+                done: 0,
+            }
+        })
+        .collect()
+}
+async fn hash(path: &Path) -> Result<(u64, String), Fault> {
+    if !fs::symlink_metadata(path)
+        .await
+        .map_err(|e| Fault::io("verify", e))?
+        .is_file()
+    {
+        return Err(Fault::new(
+            "UNSAFE_PATH",
+            "verify",
+            "Artifact is not a regular file",
+        ));
+    }
+    let mut file = fs::File::open(path)
+        .await
+        .map_err(|e| Fault::io("verify", e))?;
+    let mut buffer = vec![0; 1 << 20];
+    let mut hasher = Sha256::new();
+    let mut size = 0;
+    loop {
+        let n = file
+            .read(&mut buffer)
+            .await
+            .map_err(|e| Fault::io("verify", e))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buffer[..n]);
+        size += n as u64;
+    }
+    Ok((size, format!("{:x}", hasher.finalize())))
+}
+pub fn capabilities() -> serde_json::Value {
+    serde_json::json!({
+     "implementation":"rust-native", "schema_version":model::SCHEMA_VERSION,
+     "operations":["download","probe","download_probe","resume","task","tasks","capabilities"],
+     "native":["http","https","parallel_ranges","sqlite_checkpoints","source_validators","sha256","structured_errors"],
+     "external_processes_required":[],
+     "not_yet_connected":["yt-dlp compatibility adapter","ffmpeg","cloud drives","Telegram","BitTorrent","image TUI","Gopeed extension"],
+     "agent":false,"default_max_bytes":model::DEFAULT_BUDGET,
+     "docs":["docs/rust-core.md"]
+    })
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn partitions_cover_file() {
+        for n in [0, 1, 100, 4 << 20, (4 << 20) + 3] {
+            let parts = split(Some(n), 8);
+            let mut end = 0;
+            for p in &parts {
+                assert_eq!(p.start, end);
+                end = p.end.unwrap();
+            }
+            assert_eq!(end, n);
+        }
+    }
+}

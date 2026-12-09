@@ -1,0 +1,185 @@
+use crate::model::{Fault, Probe, Source};
+use reqwest::{Client, RequestBuilder, StatusCode, header};
+use std::time::Duration;
+use tokio_util::sync::CancellationToken;
+
+pub(crate) fn client() -> Result<Client, Fault> {
+    Client::builder()
+        .user_agent("downloader-cli-rust/0.1")
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::limited(8))
+        .build()
+        .map_err(|e| Fault::network("http_client", e))
+}
+pub(crate) fn request(client: &Client, source: &Source) -> Result<RequestBuilder, Fault> {
+    let url = reqwest::Url::parse(&source.url)
+        .map_err(|_| Fault::new("INVALID_URL", "probe", "Provide one absolute HTTP(S) URL"))?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(Fault::new(
+            "INVALID_URL",
+            "probe",
+            "Only HTTP(S) URLs without embedded credentials are accepted",
+        ));
+    }
+    let mut builder = client.get(url);
+    for (k, v) in &source.headers {
+        if matches!(
+            k.to_ascii_lowercase().as_str(),
+            "host" | "content-length" | "range" | "if-range" | "accept-encoding"
+        ) {
+            return Err(Fault::new(
+                "INVALID_HEADER",
+                "probe",
+                "Host/framing/range/encoding headers are controlled by the transfer engine",
+            ));
+        }
+        builder = builder.header(k, v);
+    }
+    Ok(builder.header(header::ACCEPT_ENCODING, "identity"))
+}
+pub(crate) async fn inspect(
+    client: &Client,
+    source: &Source,
+    cancel: &CancellationToken,
+) -> Result<Probe, Fault> {
+    let response = tokio::select! {biased; _=cancel.cancelled()=>return Err(Fault::cancelled()), r=request(client,source)?.header(header::RANGE,"bytes=0-0").send()=>r.map_err(|e|Fault::network("probe",e))?};
+    let content_type = text(response.headers(), header::CONTENT_TYPE).unwrap_or_default();
+    if content_type.contains("text/html")
+        || content_type.contains("mpegurl")
+        || content_type.contains("dash+xml")
+    {
+        return Err(Fault::new(
+            "NEEDS_EXTRACTOR",
+            "probe",
+            "This is a page or media manifest, not a direct file. The optional yt-dlp adapter is not connected in this milestone.",
+        ));
+    }
+    let (size, range) = match response.status() {
+        StatusCode::PARTIAL_CONTENT => {
+            let (start, end, total) = parse_range(
+                text(response.headers(), header::CONTENT_RANGE)
+                    .as_deref()
+                    .unwrap_or(""),
+            )?;
+            if start != 0 || end != 0 {
+                return Err(Fault::new(
+                    "INVALID_RANGE",
+                    "probe",
+                    "Probe must return exactly byte 0",
+                ));
+            }
+            (Some(total), true)
+        }
+        StatusCode::OK => (response.content_length(), false),
+        StatusCode::RANGE_NOT_SATISFIABLE
+            if text(response.headers(), header::CONTENT_RANGE).as_deref() == Some("bytes */0") =>
+        {
+            (Some(0), false)
+        }
+        status => return Err(status_error("probe", status)),
+    };
+    let raw_name = source.name.clone().unwrap_or_else(|| {
+        response
+            .url()
+            .path_segments()
+            .and_then(|mut s| s.next_back())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("download")
+            .to_string()
+    });
+    let name = safe_name(&raw_name)?;
+    Ok(Probe {
+        id: uuid::Uuid::new_v4().to_string(),
+        name,
+        size,
+        range,
+        content_type,
+        etag: text(response.headers(), header::ETAG).filter(|v| !v.starts_with("W/")),
+        last_modified: text(response.headers(), header::LAST_MODIFIED),
+    })
+}
+pub(crate) fn text(headers: &header::HeaderMap, key: header::HeaderName) -> Option<String> {
+    headers
+        .get(key)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned)
+}
+pub(crate) fn status_error(stage: &str, status: StatusCode) -> Fault {
+    let code = match status.as_u16() {
+        401 | 403 => "AUTH_REQUIRED",
+        429 => "RATE_LIMITED",
+        404 | 410 => "SOURCE_UNAVAILABLE",
+        _ => "HTTP_ERROR",
+    };
+    Fault::new(code, stage, &format!("HTTP {}", status.as_u16()))
+}
+pub(crate) fn parse_range(value: &str) -> Result<(u64, u64, u64), Fault> {
+    let parsed = (|| {
+        let body = value.strip_prefix("bytes ")?;
+        let (range, total) = body.split_once('/')?;
+        let (start, end) = range.split_once('-')?;
+        Some((
+            start.parse::<u64>().ok()?,
+            end.parse::<u64>().ok()?,
+            total.parse::<u64>().ok()?,
+        ))
+    })();
+    match parsed {
+        Some((start, end, total)) if start <= end && end < total => Ok((start, end, total)),
+        _ => Err(Fault::new(
+            "INVALID_RANGE",
+            "transfer",
+            "Invalid or unknown Content-Range",
+        )),
+    }
+}
+fn safe_name(value: &str) -> Result<String, Fault> {
+    let name: String = value
+        .chars()
+        .filter(|c| !c.is_control())
+        .map(|c| if "/\\:*?\"<>|".contains(c) { '_' } else { c })
+        .take(180)
+        .collect();
+    let name = name.trim().trim_matches('.').to_string();
+    if name.is_empty() {
+        return Err(Fault::new(
+            "INVALID_NAME",
+            "probe",
+            "Source filename is empty",
+        ));
+    }
+    // Windows device basenames remain reserved even with an extension.
+    let base = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let reserved = matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (base.len() == 4
+            && (base.starts_with("COM") || base.starts_with("LPT"))
+            && matches!(base.as_bytes()[3], b'1'..=b'9'));
+    Ok(if reserved { format!("_{name}") } else { name })
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn range_is_validated() {
+        assert_eq!(parse_range("bytes 0-0/100").unwrap(), (0, 0, 100));
+        for s in [
+            "bytes 1-0/100",
+            "bytes 0-100/100",
+            "bytes 0-0/*",
+            "bytes */0",
+            "garbage",
+        ] {
+            assert!(parse_range(s).is_err());
+        }
+    }
+    #[test]
+    fn path_and_terminal_controls_are_removed() {
+        assert_eq!(safe_name("../a\x1b/b.png").unwrap(), "_a_b.png");
+        assert_eq!(safe_name("CON.txt").unwrap(), "_CON.txt");
+    }
+}

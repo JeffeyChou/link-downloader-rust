@@ -1,0 +1,11 @@
+/target/
+/work/
+/downloads/
+/.env
+/.env.*
+*.sqlite3
+*.sqlite3-*
+*.part
+.DS_Store
+__pycache__/
+.venv/

@@ -1,0 +1,16 @@
+[package]
+name = "dl-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "dl"
+path = "src/main.rs"
+
+[dependencies]
+dl-core = { path = "../dl-core" }
+clap.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
