@@ -18,6 +18,20 @@
   only in ignored project .venv for development, not globally and not by the CLI.
 - HLS/DASH transfer and signed-source refresh are still pending.
 
+## Public API / workspace milestone
+
+- Shared JSON dispatch in dl-core, generated Source/Options JSON schemas.
+- Frozen plans with durable task binding and idempotent execute, source.register,
+  generic SDK calls, and a no-overwrite workspace generator.
+- Python SDK is optional caller-side code, not a downloader runtime dependency.
+- 19 Rust tests and 3 SDK/CLI/workspace integration tests pass; clippy passes.
+- Native metadata probing now retries transient network failures at most twice;
+  deeper network causes are retained after URL/control-character redaction.
+- Language-server checks in this session remain rooted in the original sibling
+  repository for Rust; cargo/clippy are the authoritative new-repo checks. One
+  Python dynamic-SDK-path import warning was dispositioned with a successful
+  runtime import and workspace example execution as evidence.
+
 ## Work order
 
 1. Media metadata/quality planning, optional standalone yt-dlp and ffmpeg, cancellation and native HTTP tracks.

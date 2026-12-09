@@ -1,6 +1,7 @@
 use clap::{Args, Parser, Subcommand};
 use dl_core::{
     Engine,
+    api::{describe, input_error},
     model::{Fault, Options, Source},
 };
 use serde_json::{Value, json};
@@ -41,6 +42,18 @@ enum Command {
         #[command(flatten)]
         options: TransferArgs,
     },
+    Plan {
+        id: String,
+        #[command(flatten)]
+        options: TransferArgs,
+    },
+    Execute {
+        id: String,
+    },
+    Workspace {
+        #[command(subcommand)]
+        command: Workspace,
+    },
     Resume {
         id: String,
     },
@@ -58,6 +71,10 @@ enum Command {
         #[command(subcommand)]
         command: Api,
     },
+}
+#[derive(Subcommand)]
+enum Workspace {
+    Init { directory: PathBuf },
 }
 #[derive(Subcommand)]
 enum Api {
@@ -104,112 +121,6 @@ fn default_home() -> PathBuf {
                 .join(".local/share")
         });
     base.join("downloader-rust")
-}
-fn describe() -> Value {
-    json!({
-     "schema_version":"1","transport":"dl api call OPERATION --input FILE or stdin (-)",
-     "operations":{
-      "download":{"required":["url OR source"],"optional":["output","max_bytes","connections","allow_unknown","quality","variant"],"effect":"resolve, select, transfer, optional merge, verify and publish"},
-      "probe":{"required":["url OR source"],"effect":"metadata probe; persists private source"},
-      "download_probe":{"required":["id"],"optional":["output","max_bytes","connections","allow_unknown","quality","variant"],"effect":"execute selected probe"},
-      "expand":{"required":["id","entry"],"effect":"resolve one selected collection entry"},
-      "doctor":{"effect":"check optional executables without installing anything"},
-      "resume":{"required":["id"],"effect":"resume same task; revalidate origin and output"},
-      "task":{"required":["id"],"effect":"read persisted snapshot"},
-      "tasks":{"effect":"list persisted snapshots"},"capabilities":{"effect":"discover actual compiled features"}
-     },
-     "source":{"url":"absolute HTTP(S) URL","name":"optional filename","headers":"optional string map (private)"},
-     "not_an_agent":true
-    })
-}
-fn source_from(object: &mut serde_json::Map<String, Value>) -> Result<Source, Fault> {
-    let url = object.remove("url");
-    let source = object.remove("source");
-    match (url, source) {
-        (Some(Value::String(url)), None) => Ok(Source::url(url)),
-        (None, Some(source)) => {
-            serde_json::from_value(source).map_err(|e| input_error(e.to_string()))
-        }
-        _ => Err(input_error("Specify exactly one of url or source")),
-    }
-}
-fn input_error(message: impl Into<String>) -> Fault {
-    Fault::new("INVALID_ARGUMENT", "input", &message.into())
-}
-fn id_from(object: &mut serde_json::Map<String, Value>) -> Result<String, Fault> {
-    object
-        .remove("id")
-        .and_then(|v| v.as_str().map(str::to_owned))
-        .ok_or_else(|| input_error("id is required"))
-}
-fn empty(object: serde_json::Map<String, Value>) -> Result<(), Fault> {
-    if object.is_empty() {
-        Ok(())
-    } else {
-        Err(input_error("Unknown fields for this operation"))
-    }
-}
-async fn api(
-    engine: &Engine,
-    operation: &str,
-    input: Value,
-    cancel: CancellationToken,
-) -> Result<Value, Fault> {
-    let mut object = input
-        .as_object()
-        .cloned()
-        .ok_or_else(|| input_error("Input must be an object"))?;
-    match operation {
-        "download" => {
-            let source = source_from(&mut object)?;
-            let options = serde_json::from_value(Value::Object(object))
-                .map_err(|e| input_error(e.to_string()))?;
-            Ok(json!(engine.download(source, options, cancel).await?))
-        }
-        "probe" => {
-            let source = source_from(&mut object)?;
-            empty(object)?;
-            Ok(json!(engine.probe(source, cancel).await?))
-        }
-        "download_probe" => {
-            let id = id_from(&mut object)?;
-            let options = serde_json::from_value(Value::Object(object))
-                .map_err(|e| input_error(e.to_string()))?;
-            Ok(json!(engine.download_probe(&id, options, cancel).await?))
-        }
-        "expand" => {
-            let id = id_from(&mut object)?;
-            let entry = object
-                .remove("entry")
-                .and_then(|v| v.as_str().map(str::to_owned))
-                .ok_or_else(|| input_error("entry is required"))?;
-            empty(object)?;
-            Ok(json!(engine.expand(&id, &entry, cancel).await?))
-        }
-        "doctor" => {
-            empty(object)?;
-            Ok(dl_core::media::doctor(&dl_core::media::Tools::default(), &cancel).await)
-        }
-        "resume" => {
-            let id = id_from(&mut object)?;
-            empty(object)?;
-            Ok(json!(engine.resume(&id, cancel).await?))
-        }
-        "task" => {
-            let id = id_from(&mut object)?;
-            empty(object)?;
-            Ok(json!(engine.task(&id)?))
-        }
-        "tasks" => {
-            empty(object)?;
-            Ok(json!(engine.tasks()?))
-        }
-        "capabilities" => {
-            empty(object)?;
-            Ok(dl_core::capabilities())
-        }
-        _ => Err(input_error("Unknown operation; run dl api describe")),
-    }
 }
 fn read_input(path: &str) -> Result<Value, Fault> {
     let mut bytes = Vec::new();
@@ -284,6 +195,11 @@ async fn run(cli: Cli, cancel: CancellationToken) -> Result<Value, Fault> {
         Command::DownloadProbe { id, options } => Ok(json!(
             engine.download_probe(&id, options.into(), cancel).await?
         )),
+        Command::Plan { id, options } => Ok(json!(engine.plan(&id, options.into())?)),
+        Command::Execute { id } => Ok(json!(engine.execute(&id, cancel).await?)),
+        Command::Workspace {
+            command: Workspace::Init { directory },
+        } => engine.init_workspace(&directory),
         Command::Resume { id } => Ok(json!(engine.resume(&id, cancel).await?)),
         Command::Task { id } => Ok(json!(engine.task(&id)?)),
         Command::Tasks => Ok(json!(engine.tasks()?)),
@@ -293,7 +209,7 @@ async fn run(cli: Cli, cancel: CancellationToken) -> Result<Value, Fault> {
         Command::Expand { id, entry } => Ok(json!(engine.expand(&id, &entry, cancel).await?)),
         Command::Api {
             command: Api::Call { operation, input },
-        } => api(&engine, &operation, read_input(&input)?, cancel).await,
+        } => dl_core::api::call(&engine, &operation, read_input(&input)?, cancel).await,
         _ => unreachable!(),
     }
 }

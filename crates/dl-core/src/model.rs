@@ -8,6 +8,7 @@ pub const DEFAULT_BUDGET: u64 = 1 << 30;
 /// URLs and credential headers stay in private state, never public probe output.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(schemars::JsonSchema)]
 pub struct Source {
     pub url: String,
     #[serde(default)]
@@ -59,6 +60,7 @@ pub struct Entry {
 }
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[derive(schemars::JsonSchema)]
 pub enum Quality {
     #[default]
     Balanced,
@@ -69,6 +71,7 @@ pub enum Quality {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(schemars::JsonSchema)]
 pub struct Options {
     #[serde(default = "default_output")]
     pub output: PathBuf,
@@ -210,7 +213,19 @@ impl Fault {
         Self::new("IO_ERROR", stage, "Local filesystem operation failed").cause(e)
     }
     pub fn network(stage: &str, e: reqwest::Error) -> Self {
-        Self::new("NETWORK_ERROR", stage, "HTTP request failed").cause(e.without_url())
+        use std::error::Error;
+        let e = e.without_url();
+        let mut fault = Self::new("NETWORK_ERROR", stage, "HTTP request failed").cause(&e);
+        let mut cause = e.source();
+        for _ in 0..5 {
+            let Some(error) = cause else { break };
+            fault.cause_chain.push(crate::process::diagnostic(
+                error.to_string().as_bytes(),
+                &[],
+            ));
+            cause = error.source();
+        }
+        fault
     }
     pub fn cancelled() -> Self {
         Self::new(

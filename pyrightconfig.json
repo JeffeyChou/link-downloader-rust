@@ -1,0 +1,6 @@
+{
+  "pythonVersion": "3.10",
+  "extraPaths": ["sdk/python"],
+  "include": ["sdk/python", "examples", "tests"],
+  "exclude": [".venv", "target", "work"]
+}

@@ -9,19 +9,35 @@ use tokio_util::sync::CancellationToken;
 impl Engine {
     pub(crate) async fn start_media(
         &self,
-        mut probe: Probe,
+        probe: Probe,
         options: Options,
         cancel: CancellationToken,
+    ) -> Result<Task, Fault> {
+        let task = self.prepare_media(probe, options).await?;
+        self.resume_media(task, cancel).await
+    }
+    pub(crate) async fn prepare_media(
+        &self,
+        mut probe: Probe,
+        options: Options,
     ) -> Result<Task, Fault> {
         let variant = media::select(&probe, &options)
             .map_err(|e| with_probe(e, &probe))?
             .clone();
-        probe.name = http::safe_name(&format!("{}.{}", probe.name, variant.extension))?;
+        let stem: String = probe
+            .name
+            .chars()
+            .scan(0usize, |n, c| {
+                *n += c.len_utf8();
+                (*n <= 160).then_some(c)
+            })
+            .collect();
+        probe.name = http::safe_name(&format!("{stem}.{}", variant.extension))?;
         probe.size = variant.size;
         let mut task = self.prepare(&probe, options).await?;
         task.variant = Some(variant.id);
         self.store.save_task(&task)?;
-        self.resume_media(task, cancel).await
+        Ok(task)
     }
     pub(crate) async fn resume_media(
         &self,

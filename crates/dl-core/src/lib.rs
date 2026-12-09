@@ -1,12 +1,15 @@
 //! One Rust state owner and native transfer engine. No Go/Python business modules,
 //! model calls or autonomous agent loop. Frontends compose these public operations.
+pub mod api;
 mod http;
 pub mod media;
 mod media_task;
 pub mod model;
+pub mod planning;
 mod process;
 mod store;
 mod transfer;
+mod workspace;
 
 use model::{Artifact, Fault, Options, Probe, Segment, Source, Status, Task};
 use sha2::{Digest, Sha256};
@@ -473,7 +476,7 @@ async fn hash(path: &Path) -> Result<(u64, String), Fault> {
 pub fn capabilities() -> serde_json::Value {
     serde_json::json!({
      "implementation":"rust-native", "schema_version":model::SCHEMA_VERSION,
-     "operations":["download","probe","expand","download_probe","resume","task","tasks","capabilities","doctor"],
+     "operations":["download","probe","expand","download_probe","resume","task","tasks","capabilities","doctor","source.register","plan","validate","plan.get","execute","workspace.init"],
      "native":["http","https","parallel_ranges","sqlite_checkpoints","source_validators","sha256","structured_errors"],
      "external_processes_required":[],
      "optional":{"yt-dlp":"metadata, bounded collections and direct HTTP media tracks","ffmpeg":"stream-copy merge; no re-encoding"},

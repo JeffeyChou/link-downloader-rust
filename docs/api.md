@@ -1,0 +1,76 @@
+# Public tool interface
+
+This is a tool, not an agent. The ordinary call is `download(url, options)`; the
+core handles probing, policy, transfer, optional media merge and completion.
+An external agent may use any language, network client or resolver, then provide
+`source:{url,name?,headers?}` to the same engine. No custom plugin installation or
+internal reasoning loop is required.
+
+Discovery: `dl capabilities`, `dl doctor`, `dl api describe`.
+Transport: `dl api call OPERATION --input request.json` or JSON on stdin (`-`).
+Library: `dl_core::api::call(&engine, operation, input, cancellation_token)`.
+
+| Operation | Input | Result / effect |
+| --- | --- | --- |
+| download | url OR source + options | Complete ordinary download, or structured failure |
+| probe / source.register | url OR source | Public metadata; source and credentials remain private |
+| expand | id (collection probe), entry | Probe one selected child, never all implicitly |
+| plan / validate | id (probe) + options | Check policy and persist a frozen plan; no payload transfer |
+| plan.get | id (plan) | Read selected options and bound task ID |
+| execute | id (plan) | Execute/resume the same task; repeated execute is idempotent |
+| download_probe | id (probe) + options | Convenience direct execution without a saved plan |
+| resume | id (task) | Recover same persisted task |
+| task / tasks | id / empty object | Task snapshots; completed is distinct from queued |
+| doctor | empty object | OS/architecture and optional executable availability |
+| workspace.init | path | Create a new directory containing SDK, docs and examples |
+
+Options: `output` (directory), `max_bytes` (default 1 GiB), `connections` (1..32),
+`allow_unknown` (default false), `quality` (balanced/small/original/audio),
+`variant` (exact public ID). Unknown fields and multiple JSON objects are rejected.
+
+A successful envelope has `schema_version`, `status` and `data`. A business error
+has `status:failed|blocked` and `error` with `code`, `stage`, `message`, redacted
+`cause_chain`, attempted components, recoverable `task_id`/`probe_id` and docs.
+Exit codes: 0 success, 3 blocked, 1 failed, 130 cancelled. CLI syntax errors use 2.
+
+`NEEDS_EXTRACTOR` / `DEPENDENCY_MISSING`: inspect doctor, configure a trusted
+executable, or resolve a direct HTTP source externally. The tool never installs it.
+`SIZE_UNKNOWN`: explicitly allow unknown size while keeping a finite runtime cap.
+`BUDGET_EXCEEDED`: choose another advertised variant or deliberately increase cap.
+`SOURCE_CHANGED`: do not append incompatible bytes; create a new probe/task.
+`OUTPUT_EXISTS`: choose a different output directory; do not delete user files.
+`ARTIFACT_CHANGED`: previously completed local output no longer matches its hash.
+`SELECTION_REQUIRED`: select a child/variant, not an implicit all-selection.
+`UNSUPPORTED_TRANSPORT`: inspect capabilities and use an external resolver; do not
+claim the operation succeeded just because a task/probe was created.
+
+A plan freezes its selected variant and absolute output directory. Task binding is
+saved before network payload transfer, so repeated execute reuses the same task.
+A crash between task allocation and binding may leave an unused queued record;
+it cannot cause duplicate completed transfers. Final artifacts are checked on
+repeat execution. Ordinary repeated download(url) calls intentionally create new
+tasks, with existing-file protection; use plan/execute for request idempotency.
+
+## External-agent workspace
+
+`dl workspace init NEW_DIRECTORY` refuses an existing directory. It creates
+`environment.json`, `AGENTS.md`, `sdk/downloader.py`, docs, an example tool and
+empty tests/plans/artifacts/logs directories. It copies no accounts or state DB.
+The manifest records the executable and shared data directory, not secrets.
+
+Python SDK (optional for the caller, not a Rust runtime dependency):
+
+```python
+from downloader import Client, DownloadError
+client = Client.from_workspace(".")
+try:
+    task = client.download("https://example.org/file.zip", output="./artifacts")
+except DownloadError as error:
+    print(error.error["code"], error.error.get("task_id"))
+# Or generic access to any operation:
+probe = client.call("source.register", source={"url":"https://example.org/file.zip"})
+```
+
+Do not log source URLs or headers. This local API is not a security sandbox;
+network targets, credentials and filesystem destinations still require user
+permission from the external host. Generated workspaces do not run themselves.

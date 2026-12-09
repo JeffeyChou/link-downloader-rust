@@ -54,7 +54,28 @@ pub(crate) async fn inspect(
     source: &Source,
     cancel: &CancellationToken,
 ) -> Result<Probe, Fault> {
-    let response = tokio::select! {biased; _=cancel.cancelled()=>return Err(Fault::cancelled()), r=request(client,source)?.header(header::RANGE,"bytes=0-0").send()=>r.map_err(|e|Fault::network("probe",e))?};
+    let response = {
+        let mut attempt = 0;
+        loop {
+            let result = tokio::select! {biased; _=cancel.cancelled()=>return Err(Fault::cancelled()), r=request(client,source)?.header(header::RANGE,"bytes=0-0").send()=>r.map_err(|e|Fault::network("probe",e))};
+            match result {
+                Ok(response) => break response,
+                Err(fault) if fault.code == "NETWORK_ERROR" && attempt < 2 => {
+                    attempt += 1;
+                    tokio::select! { _=cancel.cancelled()=>return Err(Fault::cancelled()), _=tokio::time::sleep(Duration::from_millis(50 * attempt))=>{} }
+                }
+                Err(mut fault) => {
+                    if attempt > 0 {
+                        fault.attempts.push(crate::model::Attempt {
+                            component: "http-probe".into(),
+                            outcome: format!("{} bounded network attempts failed", attempt + 1),
+                        });
+                    }
+                    return Err(fault);
+                }
+            }
+        }
+    };
     let content_type = text(response.headers(), header::CONTENT_TYPE).unwrap_or_default();
     if content_type.contains("text/html")
         || content_type.contains("mpegurl")
@@ -153,7 +174,10 @@ pub(crate) fn safe_name(value: &str) -> Result<String, Fault> {
         .chars()
         .filter(|c| !c.is_control())
         .map(|c| if "/\\:*?\"<>|".contains(c) { '_' } else { c })
-        .take(180)
+        .scan(0usize, |bytes, c| {
+            *bytes += c.len_utf8();
+            (*bytes <= 180).then_some(c)
+        })
         .collect();
     let name = name.trim().trim_matches('.').to_string();
     if name.is_empty() {
