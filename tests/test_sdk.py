@@ -11,6 +11,7 @@ import threading
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+BINARY = os.environ.get("DL_TEST_BINARY") or str(ROOT / "target" / "debug" / ("dl.exe" if os.name == "nt" else "dl"))
 sys.path.insert(0, str(ROOT / "sdk" / "python"))
 from downloader import Client, DownloadError  # noqa: E402
 
@@ -39,7 +40,7 @@ class SDKTests(unittest.TestCase):
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
-        self.client = Client(str(ROOT / "target" / "debug" / "dl"), str(self.directory / "state"))
+        self.client = Client(BINARY, str(self.directory / "state"))
         self.url = f"http://127.0.0.1:{self.server.server_port}/file.bin"
 
     def tearDown(self):

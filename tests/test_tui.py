@@ -18,6 +18,7 @@ if os.name == "posix":
     import termios
 
 ROOT = Path(__file__).resolve().parents[1]
+BINARY = os.environ.get("DL_TEST_BINARY") or str(ROOT / "target/debug/dl")
 
 def png():
     def chunk(kind, data):
@@ -63,7 +64,7 @@ class TUITests(unittest.TestCase):
         env.pop("NO_COLOR", None)
         if plain:
             env["NO_COLOR"] = "1"
-        self.child = subprocess.Popen([str(ROOT / "target/debug/dl"), "tui", f"http://127.0.0.1:{self.server.server_port}/image.png", "--data", str(self.directory / "state"), "-o", str(self.directory / "out")], stdin=self.slave, stdout=self.slave, stderr=self.slave, env=env, start_new_session=True)
+        self.child = subprocess.Popen([BINARY, "tui", f"http://127.0.0.1:{self.server.server_port}/image.png", "--data", str(self.directory / "state"), "-o", str(self.directory / "out")], stdin=self.slave, stdout=self.slave, stderr=self.slave, env=env, start_new_session=True)
 
     def screen(self):
         # Ratatui emits cell diffs, so words need not be contiguous in raw output.

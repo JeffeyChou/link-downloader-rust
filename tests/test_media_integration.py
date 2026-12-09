@@ -11,6 +11,7 @@ import threading
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+BINARY = os.environ.get("DL_TEST_BINARY") or str(ROOT / "target" / "debug" / ("dl.exe" if os.name == "nt" else "dl"))
 YTDLP = os.environ.get("DL_YTDLP") or str(ROOT / ".venv/bin/yt-dlp")
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -34,7 +35,7 @@ class MediaTests(unittest.TestCase):
             thread.start()
             try:
                 env = {**os.environ, "DL_YTDLP": YTDLP}
-                result = subprocess.run([str(ROOT / "target/debug/dl"), "get", f"http://127.0.0.1:{server.server_port}/video.m3u8", "--allow-unknown", "--max-bytes", str(1 << 20), "--data", str(root / "state"), "-o", str(root / "output")], capture_output=True, text=True, timeout=60, env=env)
+                result = subprocess.run([BINARY, "get", f"http://127.0.0.1:{server.server_port}/video.m3u8", "--allow-unknown", "--max-bytes", str(1 << 20), "--data", str(root / "state"), "-o", str(root / "output")], capture_output=True, text=True, timeout=60, env=env)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 task = json.loads(result.stdout)["data"]
                 self.assertEqual(task["status"], "completed")
@@ -46,7 +47,7 @@ class MediaTests(unittest.TestCase):
                 metadata = json.loads(output.stdout)
                 self.assertGreaterEqual(float(metadata["format"]["duration"]), 2.9)
                 self.assertEqual({s["codec_type"] for s in metadata["streams"]}, {"audio", "video"})
-                resumed = subprocess.run([str(ROOT / "target/debug/dl"), "resume", task["id"], "--data", str(root / "state")], capture_output=True, text=True, timeout=10, env=env)
+                resumed = subprocess.run([BINARY, "resume", task["id"], "--data", str(root / "state")], capture_output=True, text=True, timeout=10, env=env)
                 self.assertEqual(resumed.returncode, 0, resumed.stdout)
             finally:
                 server.shutdown()

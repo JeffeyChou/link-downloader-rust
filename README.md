@@ -27,3 +27,14 @@ DASH, additional providers and Gopeed are still in progress.
 See [implementation and API](docs/rust-core.md). Runtime `capabilities` must report
 what is actually connected, not the roadmap. No accounts or download data are
 included. No remote repository has been configured.
+
+Local release checks (POSIX shell):
+
+```sh
+./scripts/build-dl.sh
+DL_TEST_BINARY="$PWD/target/release/dl" python3 -m unittest discover -s tests -v
+# Add DL_TEST_MEDIA=1 when the documented optional media tools are installed.
+```
+
+The launcher prefers release over debug. Rebuild release after core changes, or
+invoke `target/debug/dl` explicitly during development.

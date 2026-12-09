@@ -142,3 +142,11 @@ ffmpeg merge test, nine regular Python SDK/PTY tests, and both real TS/fMP4 HLS
 tests passed. Formatting, strict Clippy and diff whitespace checks passed. Python
 LSP checks are clean; Rust LSP is unavailable here, so Cargo results are the Rust
 check evidence. This does not qualify remote CI, Windows/Linux or real-site parity.
+
+## Local release validation
+
+Built the macOS arm64 release executable. The source-tree launcher passed an
+isolated loopback smoke check: queued download, explicit worker, exact output,
+no-network completed resume and event cursors. All eleven Python SDK/PTY/real-HLS
+tests also passed against release using `DL_TEST_BINARY` and `DL_TEST_MEDIA=1`.
+This is a local executable build, not a signed/distributed cross-platform package.
