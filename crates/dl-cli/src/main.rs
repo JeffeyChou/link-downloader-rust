@@ -48,6 +48,11 @@ enum Command {
         id: String,
     },
     Tasks,
+    Doctor,
+    Expand {
+        id: String,
+        entry: String,
+    },
     Capabilities,
     Api {
         #[command(subcommand)]
@@ -73,6 +78,10 @@ struct TransferArgs {
     connections: usize,
     #[arg(long)]
     allow_unknown: bool,
+    #[arg(long, default_value="balanced", value_parser=["balanced","small","original","audio"])]
+    quality: String,
+    #[arg(long)]
+    variant: Option<String>,
 }
 impl From<TransferArgs> for Options {
     fn from(a: TransferArgs) -> Self {
@@ -81,6 +90,8 @@ impl From<TransferArgs> for Options {
             max_bytes: a.max_bytes,
             connections: a.connections,
             allow_unknown: a.allow_unknown,
+            quality: serde_json::from_value(json!(a.quality)).expect("clap validated quality"),
+            variant: a.variant,
         }
     }
 }
@@ -98,9 +109,11 @@ fn describe() -> Value {
     json!({
      "schema_version":"1","transport":"dl api call OPERATION --input FILE or stdin (-)",
      "operations":{
-      "download":{"required":["url OR source"],"optional":["output","max_bytes","connections","allow_unknown"],"effect":"native probe, policy, transfer, checkpoints, hash, publish"},
+      "download":{"required":["url OR source"],"optional":["output","max_bytes","connections","allow_unknown","quality","variant"],"effect":"resolve, select, transfer, optional merge, verify and publish"},
       "probe":{"required":["url OR source"],"effect":"metadata probe; persists private source"},
-      "download_probe":{"required":["id"],"optional":["output","max_bytes","connections","allow_unknown"],"effect":"execute selected probe"},
+      "download_probe":{"required":["id"],"optional":["output","max_bytes","connections","allow_unknown","quality","variant"],"effect":"execute selected probe"},
+      "expand":{"required":["id","entry"],"effect":"resolve one selected collection entry"},
+      "doctor":{"effect":"check optional executables without installing anything"},
       "resume":{"required":["id"],"effect":"resume same task; revalidate origin and output"},
       "task":{"required":["id"],"effect":"read persisted snapshot"},
       "tasks":{"effect":"list persisted snapshots"},"capabilities":{"effect":"discover actual compiled features"}
@@ -163,6 +176,19 @@ async fn api(
             let options = serde_json::from_value(Value::Object(object))
                 .map_err(|e| input_error(e.to_string()))?;
             Ok(json!(engine.download_probe(&id, options, cancel).await?))
+        }
+        "expand" => {
+            let id = id_from(&mut object)?;
+            let entry = object
+                .remove("entry")
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .ok_or_else(|| input_error("entry is required"))?;
+            empty(object)?;
+            Ok(json!(engine.expand(&id, &entry, cancel).await?))
+        }
+        "doctor" => {
+            empty(object)?;
+            Ok(dl_core::media::doctor(&dl_core::media::Tools::default(), &cancel).await)
         }
         "resume" => {
             let id = id_from(&mut object)?;
@@ -261,6 +287,10 @@ async fn run(cli: Cli, cancel: CancellationToken) -> Result<Value, Fault> {
         Command::Resume { id } => Ok(json!(engine.resume(&id, cancel).await?)),
         Command::Task { id } => Ok(json!(engine.task(&id)?)),
         Command::Tasks => Ok(json!(engine.tasks()?)),
+        Command::Doctor => {
+            Ok(dl_core::media::doctor(&dl_core::media::Tools::default(), &cancel).await)
+        }
+        Command::Expand { id, entry } => Ok(json!(engine.expand(&id, &entry, cancel).await?)),
         Command::Api {
             command: Api::Call { operation, input },
         } => api(&engine, &operation, read_input(&input)?, cancel).await,

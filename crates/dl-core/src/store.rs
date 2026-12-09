@@ -46,11 +46,32 @@ impl Store {
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
           CREATE TABLE IF NOT EXISTS probes(id TEXT PRIMARY KEY, body TEXT NOT NULL, source TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, body TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY, body TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS segments(task_id TEXT, idx INTEGER, start INTEGER, end INTEGER, done INTEGER, PRIMARY KEY(task_id,idx));").map_err(db_error)?;
         Ok(Self {
             home: home.into(),
             conn: Arc::new(Mutex::new(conn)),
         })
+    }
+    pub fn put_document<T: serde::Serialize>(&self, id: &str, value: &T) -> Result<(), Fault> {
+        self.conn
+            .lock()
+            .map_err(db_error)?
+            .execute(
+                "INSERT OR REPLACE INTO documents VALUES (?1,?2)",
+                params![id, serde_json::to_string(value).map_err(db_error)?],
+            )
+            .map_err(db_error)?;
+        Ok(())
+    }
+    pub fn document<T: serde::de::DeserializeOwned>(&self, id: &str) -> Result<T, Fault> {
+        let body: String = self
+            .conn
+            .lock()
+            .map_err(db_error)?
+            .query_row("SELECT body FROM documents WHERE id=?1", [id], |r| r.get(0))
+            .map_err(db_error)?;
+        serde_json::from_str(&body).map_err(db_error)
     }
     pub fn lock(&self) -> Result<Guard, Fault> {
         let file = OpenOptions::new()

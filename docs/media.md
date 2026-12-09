@@ -1,0 +1,54 @@
+# Optional media adapter
+
+The Rust core now accepts a page URL as well as a direct file. It tries native HTTP
+first. A page/manifest response can invoke an independently installed `yt-dlp`
+executable. No Python modules are imported and no legacy worker is used.
+
+```sh
+# Executables on PATH, or explicit trusted executable paths:
+export DL_YTDLP=/path/to/yt-dlp
+export DL_FFMPEG=/path/to/ffmpeg
+./dl doctor
+./dl probe 'PAGE_URL'
+./dl get 'PAGE_URL' --quality balanced --allow-unknown
+./dl download-probe PROBE_ID --variant VARIANT_ID --allow-unknown
+./dl expand COLLECTION_PROBE_ID ENTRY_ID
+```
+
+- `balanced`: at most 1080p, select a fitting native HTTP format.
+- `small`: at most 480p.
+- `original`: explicit opt-in to the highest fitting resolution.
+- `audio`: original audio track, not implicit MP3 conversion.
+- `--variant` selects an exact advertised variant, overriding the preset.
+- Metadata estimates are labelled. Actual input track bytes share one budget;
+  merged output is also checked, but ffmpeg may transiently write beyond that
+  limit before verification. Peak disk usage includes retained input tracks.
+- Format IDs are hashed into public IDs. Signed URLs, extractor headers and
+  thumbnail URLs are private SQLite documents, never public probe results.
+- HTTP tracks use the Rust Range/checkpoint engine, not yt-dlp's downloader.
+- Split video/audio are merged with `ffmpeg -c copy`. This does not compress.
+- Parent and child tasks share one SQLite store. Cancelling preserves track
+  checkpoints. Repeating `resume` validates completed child outputs and resumes
+  the same IDs. Input tracks remain in the private state directory for recovery;
+  automatic garbage collection is not implemented yet.
+- Collections expose at most 200 entries and require explicit selection. Empty
+  selection never means download all. Continuation beyond 200 is not implemented.
+- DRM, live streams and non-HTTP segmented formats are not silently downloaded.
+  HLS/DASH transfer is not connected yet, although the extractor may advertise
+  those formats as `native_http:false`.
+
+Subprocesses have bounded JSON/log output, timeouts and cancellation. Unix uses a
+fresh process group and kills that group on cancellation; Windows uses taskkill
+for descendants, which still needs real Windows qualification. No shell is used.
+Extractor configuration is isolated from user-global config. URLs go through stdin;
+headers go through an owner-private temporary config, not the command line. Errors
+remove source URLs and supplied header values and strip terminal controls.
+
+`dl doctor` checks optional executable versions without installing anything.
+Executable paths are trusted local configuration, not accepted from remote
+metadata. Do not point them at an untrusted program.
+
+Tests distinguish deterministic extractor fixtures from real executables. The
+real ffmpeg integration generates local video/audio, downloads both over fixture
+HTTP, merges them and uses ffprobe to verify both tracks. This is not a claim that
+all real websites work without account/cookie configuration.

@@ -13,6 +13,13 @@ pub(crate) fn client() -> Result<Client, Fault> {
         .map_err(|e| Fault::network("http_client", e))
 }
 pub(crate) fn request(client: &Client, source: &Source) -> Result<RequestBuilder, Fault> {
+    if source.url.chars().any(char::is_control) {
+        return Err(Fault::new(
+            "INVALID_URL",
+            "probe",
+            "URL contains control characters",
+        ));
+    }
     let url = reqwest::Url::parse(&source.url)
         .map_err(|_| Fault::new("INVALID_URL", "probe", "Provide one absolute HTTP(S) URL"))?;
     if !matches!(url.scheme(), "http" | "https")
@@ -56,7 +63,7 @@ pub(crate) async fn inspect(
         return Err(Fault::new(
             "NEEDS_EXTRACTOR",
             "probe",
-            "This is a page or media manifest, not a direct file. The optional yt-dlp adapter is not connected in this milestone.",
+            "This is a page or media manifest, not a direct file; an extractor is required.",
         ));
     }
     let (size, range) = match response.status() {
@@ -98,9 +105,12 @@ pub(crate) async fn inspect(
         name,
         size,
         range,
-        content_type,
+        content_type: content_type.clone(),
         etag: text(response.headers(), header::ETAG).filter(|v| !v.starts_with("W/")),
         last_modified: text(response.headers(), header::LAST_MODIFIED),
+        variants: vec![],
+        entries: vec![],
+        preview: content_type.starts_with("image/"),
     })
 }
 pub(crate) fn text(headers: &header::HeaderMap, key: header::HeaderName) -> Option<String> {
@@ -138,7 +148,7 @@ pub(crate) fn parse_range(value: &str) -> Result<(u64, u64, u64), Fault> {
         )),
     }
 }
-fn safe_name(value: &str) -> Result<String, Fault> {
+pub(crate) fn safe_name(value: &str) -> Result<String, Fault> {
     let name: String = value
         .chars()
         .filter(|c| !c.is_control())

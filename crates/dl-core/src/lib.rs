@@ -1,7 +1,10 @@
 //! One Rust state owner and native transfer engine. No Go/Python business modules,
 //! model calls or autonomous agent loop. Frontends compose these public operations.
 mod http;
+pub mod media;
+mod media_task;
 pub mod model;
+mod process;
 mod store;
 mod transfer;
 
@@ -17,12 +20,17 @@ use tokio_util::sync::CancellationToken;
 pub struct Engine {
     store: store::Store,
     client: reqwest::Client,
+    tools: media::Tools,
 }
 impl Engine {
     pub fn open(home: impl AsRef<Path>) -> Result<Self, Fault> {
+        Self::open_with_tools(home, media::Tools::default())
+    }
+    pub fn open_with_tools(home: impl AsRef<Path>, tools: media::Tools) -> Result<Self, Fault> {
         Ok(Self {
             store: store::Store::open(home.as_ref())?,
             client: http::client()?,
+            tools,
         })
     }
     pub async fn probe(&self, source: Source, cancel: CancellationToken) -> Result<Probe, Fault> {
@@ -30,7 +38,28 @@ impl Engine {
         self.inspect(&source, &cancel).await
     }
     async fn inspect(&self, source: &Source, cancel: &CancellationToken) -> Result<Probe, Fault> {
-        let probe = http::inspect(&self.client, source, cancel).await?;
+        let probe = match http::inspect(&self.client, source, cancel).await {
+            Ok(probe) => probe,
+            Err(fault) if fault.code == "NEEDS_EXTRACTOR" => {
+                let (probe, recipe) =
+                    media::inspect(&self.tools, source, cancel)
+                        .await
+                        .map_err(|mut error| {
+                            if error.code == "DEPENDENCY_MISSING" {
+                                error.code = "NEEDS_EXTRACTOR".into();
+                            }
+                            error.attempts.push(model::Attempt {
+                                component: "native-http".into(),
+                                outcome: fault.message.clone(),
+                            });
+                            error
+                        })?;
+                self.store
+                    .put_document(&format!("media:{}", probe.id), &recipe)?;
+                probe
+            }
+            Err(fault) => return Err(fault),
+        };
         self.store.put_probe(&probe, source)?;
         Ok(probe)
     }
@@ -56,8 +85,10 @@ impl Engine {
         options.validate()?;
         let _guard = self.store.lock()?;
         let (probe, source) = self.store.probe(id)?;
-        let fresh = http::inspect(&self.client, &source, &cancel).await?;
-        check_source(&probe, &fresh)?;
+        if probe.variants.is_empty() && probe.entries.is_empty() {
+            let fresh = http::inspect(&self.client, &source, &cancel).await?;
+            check_source(&probe, &fresh)?;
+        }
         self.start(probe, source, options, cancel).await
     }
     async fn start(
@@ -67,6 +98,23 @@ impl Engine {
         options: Options,
         cancel: CancellationToken,
     ) -> Result<Task, Fault> {
+        if probe.content_type == "application/x-dl-collection" {
+            return Err(with_probe(
+                Fault::new(
+                    "SELECTION_REQUIRED",
+                    "policy",
+                    "Collection requires explicit expansion and selection",
+                ),
+                &probe,
+            ));
+        }
+        if !probe.variants.is_empty() {
+            return self.start_media(probe, options, cancel).await;
+        }
+        let task = self.prepare(&probe, options).await?;
+        self.run(task, probe, source, cancel, false).await
+    }
+    async fn prepare(&self, probe: &Probe, options: Options) -> Result<Task, Fault> {
         if probe.size.is_some_and(|size| size > options.max_bytes) {
             return Err(with_probe(
                 Fault::new(
@@ -74,7 +122,7 @@ impl Engine {
                     "policy",
                     "Source is larger than the byte budget",
                 ),
-                &probe,
+                probe,
             ));
         }
         if probe.size.is_none() && !options.allow_unknown {
@@ -84,7 +132,7 @@ impl Engine {
                     "policy",
                     "Explicitly allow unknown sizes to download under a runtime limit",
                 ),
-                &probe,
+                probe,
             ));
         }
         let output = std::path::absolute(&options.output).map_err(|e| Fault::io("prepare", e))?;
@@ -99,7 +147,7 @@ impl Engine {
                     "prepare",
                     "Destination already exists; use another output directory",
                 ),
-                &probe,
+                probe,
             ));
         }
         let task = Task {
@@ -110,6 +158,8 @@ impl Engine {
             options,
             artifacts: vec![],
             last_error: None,
+            variant: None,
+            children: vec![],
         };
         let segments = split(
             probe.size,
@@ -120,7 +170,24 @@ impl Engine {
             },
         );
         self.store.create_task(&task, &segments)?;
-        self.run(task, probe, source, cancel, false).await
+        Ok(task)
+    }
+    pub async fn expand(
+        &self,
+        id: &str,
+        entry: &str,
+        cancel: CancellationToken,
+    ) -> Result<Probe, Fault> {
+        let _guard = self.store.lock()?;
+        let recipe: media::Recipe = self.store.document(&format!("media:{id}"))?;
+        let source = recipe.entries.get(entry).ok_or_else(|| {
+            Fault::new(
+                "NOT_FOUND",
+                "expand",
+                "Entry is not present in this collection",
+            )
+        })?;
+        self.inspect(source, &cancel).await
     }
     pub fn tasks(&self) -> Result<Vec<Task>, Fault> {
         self.store.tasks()
@@ -131,6 +198,12 @@ impl Engine {
     pub async fn resume(&self, id: &str, cancel: CancellationToken) -> Result<Task, Fault> {
         let _guard = self.store.lock()?;
         let task = self.store.task(id)?;
+        if task.variant.is_some() && !matches!(task.status, Status::Completed) {
+            return self.resume_media(task, cancel).await;
+        }
+        self.resume_native(task, cancel).await
+    }
+    async fn resume_native(&self, task: Task, cancel: CancellationToken) -> Result<Task, Fault> {
         if matches!(task.status, Status::Completed) {
             for artifact in &task.artifacts {
                 let (size, digest) = hash(&artifact.path).await?;
@@ -400,10 +473,11 @@ async fn hash(path: &Path) -> Result<(u64, String), Fault> {
 pub fn capabilities() -> serde_json::Value {
     serde_json::json!({
      "implementation":"rust-native", "schema_version":model::SCHEMA_VERSION,
-     "operations":["download","probe","download_probe","resume","task","tasks","capabilities"],
+     "operations":["download","probe","expand","download_probe","resume","task","tasks","capabilities","doctor"],
      "native":["http","https","parallel_ranges","sqlite_checkpoints","source_validators","sha256","structured_errors"],
      "external_processes_required":[],
-     "not_yet_connected":["yt-dlp compatibility adapter","ffmpeg","cloud drives","Telegram","BitTorrent","image TUI","Gopeed extension"],
+     "optional":{"yt-dlp":"metadata, bounded collections and direct HTTP media tracks","ffmpeg":"stream-copy merge; no re-encoding"},
+     "not_yet_connected":["segmented HLS/DASH transfer","cloud drives","Telegram","BitTorrent","image TUI","Gopeed extension"],
      "agent":false,"default_max_bytes":model::DEFAULT_BUDGET,
      "docs":["docs/rust-core.md"]
     })

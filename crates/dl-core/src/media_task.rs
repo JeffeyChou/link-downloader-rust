@@ -1,0 +1,163 @@
+use crate::{
+    Engine, http, media,
+    model::{Fault, Options, Probe, Status, Task},
+    partial_path, with_probe,
+};
+use tokio::fs;
+use tokio_util::sync::CancellationToken;
+
+impl Engine {
+    pub(crate) async fn start_media(
+        &self,
+        mut probe: Probe,
+        options: Options,
+        cancel: CancellationToken,
+    ) -> Result<Task, Fault> {
+        let variant = media::select(&probe, &options)
+            .map_err(|e| with_probe(e, &probe))?
+            .clone();
+        probe.name = http::safe_name(&format!("{}.{}", probe.name, variant.extension))?;
+        probe.size = variant.size;
+        let mut task = self.prepare(&probe, options).await?;
+        task.variant = Some(variant.id);
+        self.store.save_task(&task)?;
+        self.resume_media(task, cancel).await
+    }
+    pub(crate) async fn resume_media(
+        &self,
+        mut task: Task,
+        cancel: CancellationToken,
+    ) -> Result<Task, Fault> {
+        if matches!(task.status, Status::Finalizing) {
+            return self.finalize(task).await;
+        }
+        let result = self.media_tracks(&mut task, &cancel).await;
+        match result {
+            Ok(()) => self.finalize(task).await,
+            Err(mut fault) => {
+                task.status = if fault.code == "CANCELLED" {
+                    Status::Paused
+                } else {
+                    Status::Failed
+                };
+                task.last_error = Some(fault.code.clone());
+                self.store.save_task(&task)?;
+                if let Some(child) = fault.task_id.take() {
+                    let outcome = fault.code.clone();
+                    fault.attempts.push(crate::model::Attempt {
+                        component: format!("child-task:{child}"),
+                        outcome,
+                    });
+                }
+                fault.task_id = Some(task.id);
+                fault.probe_id = Some(task.probe_id);
+                Err(fault)
+            }
+        }
+    }
+    async fn media_tracks(&self, task: &mut Task, cancel: &CancellationToken) -> Result<(), Fault> {
+        let recipe: media::Recipe = self.store.document(&format!("media:{}", task.probe_id))?;
+        let sources = recipe
+            .variants
+            .get(task.variant.as_deref().unwrap_or_default())
+            .ok_or_else(|| Fault::new("STATE_ERROR", "media", "Saved variant recipe is missing"))?;
+        let mut remaining = task.options.max_bytes;
+        let mut inputs = vec![];
+        task.status = Status::Downloading;
+        task.last_error = None;
+        self.store.save_task(task)?;
+        for (index, source) in sources.iter().enumerate() {
+            if cancel.is_cancelled() {
+                return Err(Fault::cancelled());
+            }
+            let child = if let Some(id) = task.children.get(index) {
+                self.store.task(id)?
+            } else {
+                let probe = http::inspect(&self.client, source, cancel).await?;
+                self.store.put_probe(&probe, source)?;
+                let options = Options {
+                    output: self.store.home.join("media").join(&task.id),
+                    max_bytes: remaining,
+                    allow_unknown: task.options.allow_unknown,
+                    connections: task.options.connections,
+                    ..Options::default()
+                };
+                let child = self.prepare(&probe, options).await?;
+                task.children.push(child.id.clone());
+                self.store.save_task(task)?;
+                child
+            };
+            let completed = self.resume_native(child, cancel.child_token()).await?;
+            let artifact = completed.artifacts.first().ok_or_else(|| {
+                Fault::new("STATE_ERROR", "media", "Child completed without artifact")
+            })?;
+            remaining = remaining.checked_sub(artifact.size).ok_or_else(|| {
+                Fault::new(
+                    "BUDGET_EXCEEDED",
+                    "media",
+                    "Combined input tracks exceed budget",
+                )
+            })?;
+            inputs.push(artifact.path.clone());
+        }
+        if inputs.is_empty() || inputs.len() > 2 {
+            return Err(Fault::new(
+                "STATE_ERROR",
+                "media",
+                "Expected one or two media tracks",
+            ));
+        }
+        let partial = partial_path(task);
+        if let Ok(meta) = fs::symlink_metadata(&partial).await {
+            if !meta.is_file() {
+                return Err(Fault::new(
+                    "UNSAFE_PATH",
+                    "merge",
+                    "Media staging path is not a regular file",
+                ));
+            }
+            // Only this task's incomplete merge output is discarded. Downloaded inputs remain.
+            fs::remove_file(&partial)
+                .await
+                .map_err(|e| Fault::io("merge", e))?;
+        }
+        if inputs.len() == 1 {
+            fs::copy(&inputs[0], &partial)
+                .await
+                .map_err(|e| Fault::io("merge", e))?;
+        } else {
+            media::merge(
+                &self.tools,
+                &inputs,
+                &partial,
+                task.path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("mkv"),
+                cancel,
+            )
+            .await?;
+        }
+        fs::File::open(&partial)
+            .await
+            .map_err(|e| Fault::io("merge", e))?
+            .sync_all()
+            .await
+            .map_err(|e| Fault::io("merge", e))?;
+        if fs::metadata(&partial)
+            .await
+            .map_err(|e| Fault::io("merge", e))?
+            .len()
+            > task.options.max_bytes
+        {
+            return Err(Fault::new(
+                "BUDGET_EXCEEDED",
+                "merge",
+                "Merged output exceeds byte budget; inputs retained",
+            ));
+        }
+        task.status = Status::Finalizing;
+        self.store.save_task(task)?;
+        Ok(())
+    }
+}

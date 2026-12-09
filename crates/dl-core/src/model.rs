@@ -34,6 +34,37 @@ pub struct Probe {
     pub content_type: String,
     pub etag: Option<String>,
     pub last_modified: Option<String>,
+    #[serde(default)]
+    pub variants: Vec<Variant>,
+    #[serde(default)]
+    pub entries: Vec<Entry>,
+    #[serde(default)]
+    pub preview: bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Variant {
+    pub id: String,
+    pub label: String,
+    pub extension: String,
+    pub height: Option<u64>,
+    pub size: Option<u64>,
+    pub estimated: bool,
+    pub audio_only: bool,
+    pub native_http: bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Entry {
+    pub id: String,
+    pub title: String,
+}
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Quality {
+    #[default]
+    Balanced,
+    Small,
+    Original,
+    Audio,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -47,6 +78,10 @@ pub struct Options {
     pub connections: usize,
     #[serde(default)]
     pub allow_unknown: bool,
+    #[serde(default)]
+    pub quality: Quality,
+    #[serde(default)]
+    pub variant: Option<String>,
 }
 fn default_output() -> PathBuf {
     PathBuf::from(".")
@@ -64,6 +99,8 @@ impl Default for Options {
             max_bytes: default_budget(),
             connections: default_connections(),
             allow_unknown: false,
+            quality: Quality::Balanced,
+            variant: None,
         }
     }
 }
@@ -107,6 +144,10 @@ pub struct Task {
     pub options: Options,
     pub artifacts: Vec<Artifact>,
     pub last_error: Option<String>,
+    #[serde(default)]
+    pub variant: Option<String>,
+    #[serde(default)]
+    pub children: Vec<String>,
 }
 #[derive(Clone, Debug)]
 pub(crate) struct Segment {
@@ -187,6 +228,10 @@ impl Fault {
                 | "NEEDS_EXTRACTOR"
                 | "NOT_IMPLEMENTED"
                 | "OUTPUT_EXISTS"
+                | "DEPENDENCY_MISSING"
+                | "SELECTION_REQUIRED"
+                | "UNSUPPORTED_TRANSPORT"
+                | "NO_SUITABLE_VARIANT"
         )
     }
 }

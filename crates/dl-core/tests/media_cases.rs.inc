@@ -1,0 +1,184 @@
+use super::*;
+use dl_core::media::Tools;
+use serde_json::json;
+use std::os::unix::fs::PermissionsExt;
+fn tool(dir: &TempDir, metadata: serde_json::Value) -> Tools {
+    let path = dir.path().join("extractor");
+    let escaped = metadata.to_string().replace('\'', "'\"'\"'");
+    std::fs::write(
+        &path,
+        format!("#!/bin/sh\ncat >/dev/null\nprintf '%s' '{escaped}'\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    Tools {
+        yt_dlp: path,
+        ffmpeg: "ffmpeg".into(),
+    }
+}
+#[tokio::test]
+async fn optional_extractor_native_transfer_and_saved_parent() {
+    let page = Fixture::new(Mode::Html, 20, false);
+    let bytes = Fixture::new(Mode::Ranges, 65536, false);
+    let dir = TempDir::new().unwrap();
+    let tools = tool(
+        &dir,
+        json!({"title":"Demo","formats":[{"format_id":"18","url":bytes.url,"protocol":"http","ext":"mp4","vcodec":"avc","acodec":"aac","height":360,"filesize":65536}]}),
+    );
+    let engine = Engine::open_with_tools(dir.path().join("state"), tools.clone()).unwrap();
+    let task = engine
+        .download(page.source(), options(&dir), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(task.children.len(), 1);
+    assert!(task.variant.is_some());
+    assert_eq!(std::fs::read(&task.path).unwrap(), *bytes.data);
+    assert!(matches!(task.status, Status::Completed));
+    drop(engine);
+    let reopened = Engine::open_with_tools(dir.path().join("state"), tools).unwrap();
+    assert_eq!(
+        reopened
+            .resume(&task.id, CancellationToken::new())
+            .await
+            .unwrap()
+            .id,
+        task.id
+    );
+}
+#[tokio::test]
+async fn collections_never_implicitly_download_all() {
+    let page = Fixture::new(Mode::Html, 20, false);
+    let bytes = Fixture::new(Mode::Ranges, 1024, false);
+    let dir = TempDir::new().unwrap();
+    let engine = Engine::open_with_tools(
+        dir.path().join("state"),
+        tool(
+            &dir,
+            json!({"title":"Collection","entries":[{"title":"Chosen","url":bytes.url}]}),
+        ),
+    )
+    .unwrap();
+    let error = engine
+        .download(page.source(), options(&dir), CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "SELECTION_REQUIRED");
+    assert!(engine.tasks().unwrap().is_empty());
+    let p = engine
+        .probe(page.source(), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(p.entries.len(), 1);
+    assert!(!serde_json::to_string(&p).unwrap().contains(&bytes.url));
+    let child = engine
+        .expand(&p.id, &p.entries[0].id, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(child.size, Some(1024));
+}
+#[tokio::test]
+async fn media_child_cancellation_resumes_without_duplicate_output() {
+    let page = Fixture::new(Mode::Html, 20, false);
+    let bytes = Fixture::new(Mode::Ranges, 5 << 20, true);
+    let dir = TempDir::new().unwrap();
+    let engine=Engine::open_with_tools(dir.path().join("state"),tool(&dir,json!({"title":"Pause","formats":[{"format_id":"18","url":bytes.url,"protocol":"http","ext":"mp4","vcodec":"avc","acodec":"aac","height":360,"filesize":5<<20}]}))).unwrap();
+    let probe = engine
+        .probe(page.source(), CancellationToken::new())
+        .await
+        .unwrap();
+    let token = CancellationToken::new();
+    let stop = token.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        stop.cancel();
+    });
+    let error = engine
+        .download_probe(&probe.id, options(&dir), token)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "CANCELLED");
+    let id = error.task_id.clone().unwrap();
+    let paused = engine.task(&id).unwrap();
+    assert_eq!(paused.children.len(), 1);
+    let done = engine.resume(&id, CancellationToken::new()).await.unwrap();
+    assert_eq!(done.children, paused.children);
+    assert_eq!(std::fs::read(done.path).unwrap(), *bytes.data);
+}
+#[tokio::test]
+#[ignore = "requires local ffmpeg and ffprobe; run explicitly for executable integration"]
+async fn real_ffmpeg_stream_copy_merge() {
+    let dir = TempDir::new().unwrap();
+    let video = dir.path().join("v.mp4");
+    let audio = dir.path().join("a.m4a");
+    let result = std::process::Command::new("ffmpeg")
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=blue:s=128x72:r=10",
+            "-t",
+            "1",
+            "-an",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+        ])
+        .arg(&video)
+        .status()
+        .unwrap();
+    assert!(result.success());
+    let result = std::process::Command::new("ffmpeg")
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440",
+            "-t",
+            "1",
+            "-vn",
+            "-c:a",
+            "aac",
+        ])
+        .arg(&audio)
+        .status()
+        .unwrap();
+    assert!(result.success());
+    let v = Fixture::with_bytes(Mode::Ranges, std::fs::read(video).unwrap(), false);
+    let a = Fixture::with_bytes(Mode::Ranges, std::fs::read(audio).unwrap(), false);
+    let page = Fixture::new(Mode::Html, 20, false);
+    let tools = tool(
+        &dir,
+        json!({"title":"Real merge","formats":[{"format_id":"a","url":a.url,"protocol":"http","ext":"m4a","vcodec":"none","acodec":"aac","filesize":a.data.len()},{"format_id":"v","url":v.url,"protocol":"http","ext":"mp4","vcodec":"avc","acodec":"none","height":72,"filesize":v.data.len()}]}),
+    );
+    let engine = Engine::open_with_tools(dir.path().join("state"), tools).unwrap();
+    let task = engine
+        .download(page.source(), options(&dir), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(task.children.len(), 2);
+    let output = std::process::Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type",
+            "-of",
+            "json",
+        ])
+        .arg(task.path)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let metadata: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let streams = metadata["streams"].as_array().unwrap();
+    assert_eq!(streams.len(), 2);
+    assert!(streams.iter().any(|s| s["codec_type"] == "video"));
+    assert!(streams.iter().any(|s| s["codec_type"] == "audio"));
+}

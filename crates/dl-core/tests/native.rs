@@ -34,10 +34,13 @@ struct Fixture {
 }
 impl Fixture {
     fn new(mode: Mode, size: usize, slow: bool) -> Self {
+        Self::with_bytes(mode, (0..size).map(|i| (i % 251) as u8).collect(), slow)
+    }
+    fn with_bytes(mode: Mode, bytes: Vec<u8>, slow: bool) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}/fixture.bin", listener.local_addr().unwrap());
-        let data = Arc::new((0..size).map(|i| (i % 251) as u8).collect::<Vec<_>>());
+        let data = Arc::new(bytes);
         let stop = Arc::new(AtomicBool::new(false));
         let requests = Arc::new(AtomicUsize::new(0));
         let etag = Arc::new(AtomicUsize::new(1));
@@ -346,3 +349,6 @@ async fn public_probe_does_not_expose_credentials() {
     assert!(!json.contains("secret"));
     assert!(!json.contains("127.0.0.1"));
 }
+#[cfg(unix)]
+#[path = "media_cases.rs.inc"]
+mod media_cases;
