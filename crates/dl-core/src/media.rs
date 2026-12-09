@@ -106,6 +106,20 @@ pub(crate) async fn inspect(
     source: &Source,
     cancel: &CancellationToken,
 ) -> Result<(Probe, Recipe), Fault> {
+    // yt-dlp's --add-headers applies globally, not just to the original origin.
+    // Do not export caller credentials into requests to extractor-selected hosts.
+    if source.headers.keys().any(|key| {
+        !matches!(
+            key.to_ascii_lowercase().as_str(),
+            "user-agent" | "accept" | "accept-language"
+        )
+    }) {
+        return Err(Fault::new(
+            "EXTRACTOR_HEADER_SCOPE",
+            "extract",
+            "Standalone extraction accepts only User-Agent/Accept/Accept-Language overrides; use scoped authentication or register a direct HTTP source for other headers",
+        ));
+    }
     let mut config = tempfile::NamedTempFile::new().map_err(|e| Fault::io("extract", e))?;
     for (k, v) in &source.headers {
         if k.chars().chain(v.chars()).any(char::is_control) {
@@ -548,6 +562,27 @@ mod tests {
     use serde_json::json;
     fn fixture() -> Value {
         json!({"title":"Demo","thumbnail":"https://x/secret.jpg","formats":[{"format_id":"a","url":"https://x/a","protocol":"https","ext":"m4a","acodec":"aac","vcodec":"none","filesize":100},{"format_id":"v","url":"https://x/v","protocol":"https","ext":"mp4","acodec":"none","vcodec":"avc","height":1080,"filesize":200},{"format_id":"4k","url":"https://x/4k","protocol":"https","ext":"mp4","acodec":"aac","vcodec":"avc","height":2160,"filesize":900}]})
+    }
+    #[tokio::test]
+    async fn extractor_does_not_forward_unscoped_caller_credentials() {
+        let tools = Tools {
+            yt_dlp: "deliberately-missing-extractor".into(),
+            ffmpeg: "unused".into(),
+        };
+        for name in ["Authorization", "COOKIE", "X-Api-Key", "Referer"] {
+            let mut source = Source::url("https://example.test/page".into());
+            source.headers.insert(name.into(), "private-value".into());
+            let error = inspect(&tools, &source, &CancellationToken::new())
+                .await
+                .err()
+                .unwrap();
+            assert_eq!(error.code, "EXTRACTOR_HEADER_SCOPE");
+            assert!(
+                !serde_json::to_string(&error)
+                    .unwrap()
+                    .contains("private-value")
+            );
+        }
     }
     #[test]
     fn quality_pairs_and_redaction() {

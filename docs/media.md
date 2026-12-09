@@ -63,3 +63,14 @@ Tests distinguish deterministic extractor fixtures from real executables. The
 real ffmpeg integration generates local video/audio, downloads both over fixture
 HTTP, merges them and uses ffprobe to verify both tracks. This is not a claim that
 all real websites work without account/cookie configuration.
+
+## Caller header scope
+
+Direct HTTP sources still accept per-source authentication headers. The standalone
+extractor cannot safely scope caller `--add-headers` to the original origin: those
+headers may otherwise reach unrelated hosts visited during extraction. Therefore
+only User-Agent, Accept and Accept-Language overrides enter that compatibility
+process. Cookie, Authorization, Referer and other caller headers produce the
+explicit blocked error `EXTRACTOR_HEADER_SCOPE` instead of being forwarded globally.
+Use an external/scoped resolver and register its direct HTTP sources. Domain-scoped
+account integration is not yet implemented; old account stores are never imported.

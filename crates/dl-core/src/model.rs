@@ -256,6 +256,8 @@ impl Fault {
                 | "SELECTION_REQUIRED"
                 | "UNSUPPORTED_TRANSPORT"
                 | "NO_SUITABLE_VARIANT"
+                | "EXTRACTOR_HEADER_SCOPE"
+                | "SOURCE_UNVERIFIABLE"
         )
     }
 }
