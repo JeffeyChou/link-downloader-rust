@@ -15,6 +15,7 @@ pub mod preview;
 mod process;
 pub mod progress;
 mod refresh;
+pub mod sites;
 mod store;
 mod transfer;
 mod workspace;
@@ -49,6 +50,9 @@ impl Engine {
         self.inspect(&source, &cancel).await
     }
     async fn inspect(&self, source: &Source, cancel: &CancellationToken) -> Result<Probe, Fault> {
+        if let Some(site) = sites::classify(&source.url)? {
+            return self.inspect_site(site, source, cancel).await;
+        }
         let probe = match http::inspect(&self.client, source, cancel).await {
             Ok(probe) => probe,
             Err(fault) if fault.code == "NEEDS_EXTRACTOR" => {
@@ -523,6 +527,12 @@ pub fn capabilities() -> serde_json::Value {
      "external_processes_required":[],
      "optional":{"yt-dlp":"metadata, bounded collections and direct HTTP media tracks","ffmpeg":"stream-copy merge; no re-encoding"},
      "not_yet_connected":["DASH, encrypted/byterange/live HLS","cloud drives","Telegram","BitTorrent","native Kitty/iTerm2/Sixel protocols","Gopeed extension"],
+     "site_adapters":{
+        "douyin":{"backend":"native","state":"experimental","media":["video","gallery","live_photo","music"],"anonymous_first":true,"download_verified":false},
+        "xiaohongshu":{"backend":"native","state":"experimental","media":["video","gallery","live_photo"],"full_share_parameters":true,"download_verified":false},
+        "wechat":{"backend":"native","state":"experimental","media":["unencrypted_video"],"account":"yuanbao","download_verified":false}
+     },
+     "accounts":{"storage":"private_sqlite","scope":"provider_domains","login":"external_browser_then_explicit_cookie_import","embedded_qr":false,"status_validates_remote_login":false},
      "agent":false,"default_max_bytes":model::DEFAULT_BUDGET,
      "preview":{"formats":["png","jpeg","gif","webp"],"max_encoded_bytes":8388608,"max_dimension":8192,"tui":"ANSI half-block / plain-character fallback"},
      "docs":["docs/rust-core.md"]

@@ -51,6 +51,10 @@ pub struct Variant {
     pub size: Option<u64>,
     pub estimated: bool,
     pub audio_only: bool,
+    /// Native site resolutions may be unverified, or be an original-only asset.
+    /// Select an exact variant or the original preset to opt in.
+    #[serde(default)]
+    pub requires_explicit_quality: bool,
     pub native_http: bool,
     #[serde(default)]
     pub transport: String,
@@ -83,8 +87,10 @@ pub struct Options {
     #[serde(default = "default_output")]
     pub output: PathBuf,
     #[serde(default = "default_budget")]
+    #[schemars(range(min = 1))]
     pub max_bytes: u64,
     #[serde(default = "default_connections")]
+    #[schemars(range(min = 1, max = 32))]
     pub connections: usize,
     #[serde(default)]
     pub allow_unknown: bool,
@@ -276,6 +282,14 @@ impl Fault {
                 | "UNSUPPORTED_TRANSPORT"
                 | "NO_SUITABLE_VARIANT"
                 | "EXTRACTOR_HEADER_SCOPE"
+                | "AUTH_REQUIRED"
+                | "COOKIE_SCOPE"
+                | "RATE_LIMITED"
+                | "SITE_CHALLENGE"
+                | "URL_UNSUPPORTED"
+                | "NOTE_UNAVAILABLE"
+                | "CONTENT_UNAVAILABLE"
+                | "NO_MEDIA"
                 | "SOURCE_UNVERIFIABLE"
                 | "REDIRECT_REJECTED"
                 | "QUEUE_FULL"

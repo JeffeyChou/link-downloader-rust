@@ -22,6 +22,9 @@ The [image-preview TUI](docs/tui.md) supports explicit collection selection and
 shared batch budgets. The [public API/SDK/workspace](docs/api.md) supports custom
 external tools. Optional [durable jobs and an explicit worker](docs/jobs.md), plus
 cursor-based task/job events, reuse the same state. Finite unencrypted HLS (TS and fMP4) uses native fragment tasks.
+[Experimental native site adapters and scoped accounts](docs/sites.md) cover
+Douyin, Xiaohongshu/Rednote and WeChat Channels parsing. Their real-site download
+qualification is still pending; parser tests are not site-parity evidence.
 DASH, additional providers and Gopeed are still in progress.
 
 See [implementation and API](docs/rust-core.md). Runtime `capabilities` must report

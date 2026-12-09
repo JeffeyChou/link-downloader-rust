@@ -90,6 +90,10 @@ enum Command {
         #[arg(long)]
         once: bool,
     },
+    Account {
+        #[command(subcommand)]
+        command: Account,
+    },
     Doctor,
     Expand {
         id: String,
@@ -99,6 +103,23 @@ enum Command {
     Api {
         #[command(subcommand)]
         command: Api,
+    },
+}
+#[derive(Subcommand)]
+enum Account {
+    Login {
+        site: String,
+    },
+    Status {
+        site: String,
+    },
+    Import {
+        site: String,
+        #[arg(long, default_value = "-")]
+        input: String,
+    },
+    Clear {
+        site: String,
     },
 }
 #[derive(Subcommand)]
@@ -314,6 +335,16 @@ async fn run(cli: Cli, cancel: CancellationToken) -> Result<Value, Fault> {
             Jobs::List { limit } => Ok(json!(engine.jobs(limit)?)),
             Jobs::Cancel { id } => Ok(json!(engine.cancel_job(&id)?)),
             Jobs::Retry { id } => Ok(json!(engine.retry_job(&id)?)),
+        },
+        Command::Account { command } => match command {
+            Account::Login { site } | Account::Status { site } => engine.site_session_status(&site),
+            Account::Clear { site } => engine.clear_site_session(&site),
+            Account::Import { site, input } => {
+                let cookies = serde_json::from_value(read_input(&input)?).map_err(|_| {
+                    input_error("Expected an array of scoped cookies; values are not echoed")
+                })?;
+                engine.import_site_session(&site, cookies)
+            }
         },
         Command::Tasks => Ok(json!(engine.tasks()?)),
         Command::Doctor => {

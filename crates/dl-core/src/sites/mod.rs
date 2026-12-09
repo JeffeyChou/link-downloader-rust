@@ -1,0 +1,503 @@
+//! Native site metadata resolvers. Credentials are used only by bounded,
+//! provider-scoped metadata clients; media byte transfer remains in the core.
+mod douyin;
+mod json_page;
+pub mod session;
+mod wechat;
+mod xiaohongshu;
+
+use crate::{
+    Engine, http, media,
+    model::{Fault, Probe, Source},
+};
+use futures_util::StreamExt;
+use reqwest::{Url, cookie::Jar};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use tokio_util::sync::CancellationToken;
+
+const PAGE_LIMIT: usize = 8 << 20;
+const MOBILE_UA: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1";
+const DESKTOP_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Site {
+    Douyin,
+    Xiaohongshu,
+    Wechat,
+}
+impl Site {
+    pub fn named(name: &str) -> Result<Self, Fault> {
+        match name {
+            "douyin" => Ok(Self::Douyin),
+            "xiaohongshu" => Ok(Self::Xiaohongshu),
+            "wechat" => Ok(Self::Wechat),
+            _ => Err(Fault::new(
+                "INVALID_ARGUMENT",
+                "account",
+                "site must be douyin, xiaohongshu or wechat",
+            )),
+        }
+    }
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Douyin => "douyin",
+            Self::Xiaohongshu => "xiaohongshu",
+            Self::Wechat => "wechat",
+        }
+    }
+    pub fn login_url(self) -> &'static str {
+        match self {
+            Self::Douyin => "https://www.douyin.com/",
+            Self::Xiaohongshu => "https://www.xiaohongshu.com/explore",
+            Self::Wechat => "https://yuanbao.tencent.com/",
+        }
+    }
+    fn cookie_domain(self, host: &str) -> bool {
+        match self {
+            Self::Douyin => within(host, "douyin.com") || within(host, "iesdouyin.com"),
+            Self::Xiaohongshu => within(host, "xiaohongshu.com") || within(host, "rednote.com"),
+            Self::Wechat => within(host, "yuanbao.tencent.com") || host == "channels.weixin.qq.com",
+        }
+    }
+    fn metadata_host(self, host: &str) -> bool {
+        match self {
+            Self::Douyin => matches!(
+                host,
+                "v.douyin.com"
+                    | "douyin.com"
+                    | "www.douyin.com"
+                    | "m.douyin.com"
+                    | "iesdouyin.com"
+                    | "www.iesdouyin.com"
+                    | "m.iesdouyin.com"
+            ),
+            Self::Xiaohongshu => matches!(
+                host,
+                "xhslink.com"
+                    | "www.xhslink.com"
+                    | "xiaohongshu.com"
+                    | "www.xiaohongshu.com"
+                    | "rednote.com"
+                    | "www.rednote.com"
+            ),
+            Self::Wechat => matches!(
+                host,
+                "weixin.qq.com" | "channels.weixin.qq.com" | "yuanbao.tencent.com"
+            ),
+        }
+    }
+}
+fn within(host: &str, parent: &str) -> bool {
+    host == parent
+        || host
+            .strip_suffix(parent)
+            .is_some_and(|prefix| prefix.ends_with('.'))
+}
+fn safe_url(text: &str) -> Result<Url, Fault> {
+    let url = Url::parse(text)
+        .map_err(|_| Fault::new("INVALID_URL", "site", "Expected an absolute HTTP(S) URL"))?;
+    if !matches!(url.scheme(), "https" | "http")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.host_str().is_none()
+        || text.chars().any(char::is_control)
+    {
+        return Err(Fault::new(
+            "INVALID_URL",
+            "site",
+            "Unsupported URL or embedded credentials",
+        ));
+    }
+    Ok(url)
+}
+fn input_url(text: &str) -> Result<Url, Fault> {
+    if let Ok(url) = safe_url(text.trim()) {
+        return Ok(url);
+    }
+    let mut positions = text
+        .match_indices("https://")
+        .chain(text.match_indices("http://"));
+    let first = positions.next().map(|(i, _)| i);
+    if text.len() > 32768 || positions.next().is_some() {
+        return Err(Fault::new(
+            "INVALID_URL",
+            "site",
+            "Share text must contain exactly one URL",
+        ));
+    }
+    let start = first.ok_or_else(|| {
+        Fault::new(
+            "INVALID_URL",
+            "site",
+            "Expected a URL or a single site share link",
+        )
+    })?;
+    let candidate = text[start..]
+        .split(|c: char| c.is_whitespace() || "<>\"'《》【】（）".contains(c))
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(['。', '，', '！', '；', ')', ',', '.']);
+    let url = safe_url(candidate)?;
+    if ![Site::Douyin, Site::Xiaohongshu, Site::Wechat]
+        .iter()
+        .any(|s| s.metadata_host(url.host_str().unwrap_or("")))
+    {
+        return Err(Fault::new(
+            "INVALID_URL",
+            "site",
+            "Share-text extraction supports only the dedicated sites",
+        ));
+    }
+    Ok(url)
+}
+pub(crate) fn classify(text: &str) -> Result<Option<Site>, Fault> {
+    let url = input_url(text)?;
+    let host = url.host_str().unwrap_or("");
+    Ok([Site::Douyin, Site::Xiaohongshu, Site::Wechat]
+        .into_iter()
+        .find(|s| s.metadata_host(host)))
+}
+fn site_fault(code: &str, site: Site, message: &str) -> Fault {
+    let mut error = Fault::new(code, "site", &format!("{}: {message}", site.key()));
+    error.docs_refs.push("docs/sites.md".into());
+    error
+}
+struct MetadataClient {
+    site: Site,
+    client: reqwest::Client,
+    jar: Arc<Jar>,
+}
+impl MetadataClient {
+    fn new(site: Site, jar: Arc<Jar>) -> Result<Self, Fault> {
+        let client = reqwest::Client::builder()
+            .cookie_provider(jar.clone())
+            .referer(false)
+            .user_agent(if site == Site::Douyin {
+                MOBILE_UA
+            } else {
+                DESKTOP_UA
+            })
+            .connect_timeout(Duration::from_secs(15))
+            .timeout(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+                let u = attempt.url();
+                if attempt.previous().len() >= 8
+                    || u.scheme() != "https"
+                    || u.port().is_some_and(|p| p != 443)
+                    || !u.username().is_empty()
+                    || u.password().is_some()
+                    || !site.metadata_host(u.host_str().unwrap_or(""))
+                {
+                    attempt.error("Site metadata redirect left its credential boundary")
+                } else {
+                    attempt.follow()
+                }
+            }))
+            .build()
+            .map_err(|e| Fault::network("site", e))?;
+        Ok(Self { site, client, jar })
+    }
+    fn request(
+        &self,
+        method: reqwest::Method,
+        url: &Url,
+    ) -> Result<reqwest::RequestBuilder, Fault> {
+        if url.scheme() != "https"
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.port().is_some_and(|p| p != 443)
+            || !self.site.metadata_host(url.host_str().unwrap_or(""))
+        {
+            return Err(site_fault(
+                "COOKIE_SCOPE",
+                self.site,
+                "Metadata destination is outside this site's HTTPS boundary",
+            ));
+        }
+        Ok(self
+            .client
+            .request(method, url.clone())
+            .header(reqwest::header::REFERER, self.site.login_url())
+            .header(reqwest::header::ACCEPT_ENCODING, "identity"))
+    }
+    async fn text(
+        &self,
+        request: reqwest::RequestBuilder,
+        cancel: &CancellationToken,
+    ) -> Result<(Url, String), Fault> {
+        let response = tokio::select! {biased; _=cancel.cancelled()=>return Err(Fault::cancelled()), r=request.send()=>r.map_err(|e|Fault::network("site",e))?};
+        match response.status().as_u16() {
+            401 => {
+                return Err(site_fault(
+                    "AUTH_REQUIRED",
+                    self.site,
+                    "Access denied; authorize a site-scoped session via account.login / account.import, then retry",
+                ));
+            }
+            403 | 461 => {
+                return Err(site_fault(
+                    "SITE_CHALLENGE",
+                    self.site,
+                    "Provider denied automated access; review the page in an authorized browser. This does not by itself prove login is required",
+                ));
+            }
+            429 => {
+                return Err(site_fault(
+                    "RATE_LIMITED",
+                    self.site,
+                    "Provider rate limit; stop and retry later",
+                ));
+            }
+            404 | 410 => {
+                return Err(site_fault(
+                    "CONTENT_UNAVAILABLE",
+                    self.site,
+                    "The shared resource is unavailable",
+                ));
+            }
+            _ if !response.status().is_success() => {
+                return Err(site_fault(
+                    "SITE_HTTP_ERROR",
+                    self.site,
+                    "Provider returned a non-success status",
+                ));
+            }
+            _ => {}
+        }
+        let url = response.url().clone();
+        let data = bounded(response, PAGE_LIMIT, cancel).await?;
+        let text = String::from_utf8(data)
+            .map_err(|_| site_fault("SITE_CHANGED", self.site, "Metadata was not UTF-8"))?;
+        if url.path().starts_with("/login") {
+            return Err(site_fault(
+                "AUTH_REQUIRED",
+                self.site,
+                "Provider redirected to login; import a scoped session",
+            ));
+        }
+        Ok((url, text))
+    }
+    async fn get(&self, url: &Url, cancel: &CancellationToken) -> Result<(Url, String), Fault> {
+        self.text(self.request(reqwest::Method::GET, url)?, cancel)
+            .await
+    }
+    async fn post(
+        &self,
+        url: &str,
+        body: Value,
+        cancel: &CancellationToken,
+    ) -> Result<Value, Fault> {
+        let url = safe_url(url)?;
+        // No POST redirect: a token-bearing JSON body must not be replayed onto
+        // another endpoint, including another host within the same provider.
+        let client = reqwest::Client::builder()
+            .cookie_provider(self.jar.clone())
+            .referer(false)
+            .user_agent(DESKTOP_UA)
+            .timeout(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|e| Fault::network("site", e))?;
+        let _validated = self.request(reqwest::Method::POST, &url)?;
+        let origin = url.origin().ascii_serialization();
+        let request = client
+            .post(url)
+            .header(reqwest::header::ORIGIN, &origin)
+            .header(reqwest::header::REFERER, format!("{origin}/"))
+            .header(reqwest::header::ACCEPT_ENCODING, "identity")
+            .json(&body);
+        let (_, text) = self.text(request, cancel).await?;
+        serde_json::from_str(&text)
+            .map_err(|_| site_fault("SITE_CHANGED", self.site, "Provider did not return JSON"))
+    }
+}
+async fn bounded(
+    response: reqwest::Response,
+    limit: usize,
+    cancel: &CancellationToken,
+) -> Result<Vec<u8>, Fault> {
+    if response.content_length().is_some_and(|n| n > limit as u64) {
+        return Err(Fault::new(
+            "METADATA_TOO_LARGE",
+            "site",
+            "Metadata exceeds the bounded response limit",
+        ));
+    }
+    let mut body = Vec::new();
+    let mut stream = response.bytes_stream();
+    loop {
+        let chunk = tokio::select! {biased; _=cancel.cancelled()=>return Err(Fault::cancelled()), r=stream.next()=>r};
+        match chunk {
+            Some(Ok(chunk)) if body.len() + chunk.len() <= limit => body.extend_from_slice(&chunk),
+            Some(Ok(_)) => {
+                return Err(Fault::new(
+                    "METADATA_TOO_LARGE",
+                    "site",
+                    "Metadata exceeds the bounded response limit",
+                ));
+            }
+            Some(Err(e)) => return Err(Fault::network("site", e)),
+            None => return Ok(body),
+        }
+    }
+}
+pub(super) struct Resolved {
+    pub title: String,
+    pub formats: Vec<Value>,
+    pub assets: Vec<Source>,
+    pub thumbnail: Option<String>,
+}
+impl Resolved {
+    fn new(title: String) -> Self {
+        Self {
+            title,
+            formats: vec![],
+            assets: vec![],
+            thumbnail: None,
+        }
+    }
+}
+fn asset(url: &str, name: String, referer: &str) -> Result<Source, Fault> {
+    safe_url(url)?;
+    Ok(Source {
+        url: url.into(),
+        name: Some(http::safe_name(&name)?),
+        headers: BTreeMap::from([
+            ("User-Agent".into(), DESKTOP_UA.into()),
+            ("Referer".into(), referer.into()),
+        ]),
+    })
+}
+fn first_url(value: &Value) -> Option<&str> {
+    value.as_array()?.iter().find_map(Value::as_str)
+}
+fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value.get(key)?.as_str()
+}
+fn number(value: &Value, key: &str) -> Option<u64> {
+    value
+        .get(key)
+        .and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok()))
+}
+fn image_ext(url: &str) -> &'static str {
+    if url.contains("webp") {
+        "webp"
+    } else if url.contains("png") {
+        "png"
+    } else if url.contains("heic") {
+        "heic"
+    } else {
+        "jpg"
+    }
+}
+fn video_format(id: &str, url: &str, height: Option<u64>, size: Option<u64>) -> Value {
+    json!({"format_id":id,"url":url,"ext":"mp4","vcodec":"unknown","acodec":"unknown","height":height,"filesize":size,"protocol":"https", "requires_explicit_quality":height.is_none() || id == "original"})
+}
+impl Engine {
+    pub(crate) async fn inspect_site(
+        &self,
+        site: Site,
+        source: &Source,
+        cancel: &CancellationToken,
+    ) -> Result<Probe, Fault> {
+        if source.headers.keys().any(|h| {
+            !matches!(
+                h.to_ascii_lowercase().as_str(),
+                "user-agent" | "accept" | "accept-language"
+            )
+        }) {
+            return Err(site_fault(
+                "COOKIE_SCOPE",
+                site,
+                "Use account.import for scoped site cookies, not global source headers",
+            ));
+        }
+        if !source.headers.is_empty() {
+            return Err(site_fault(
+                "INVALID_ARGUMENT",
+                site,
+                "Site adapters use their own metadata headers; caller header overrides are not supported",
+            ));
+        }
+        let mut url = input_url(&source.url)?;
+        if url.port().is_some_and(|p| p != 443) {
+            return Err(site_fault(
+                "INVALID_URL",
+                site,
+                "Non-default site ports are not supported",
+            ));
+        }
+        // Old HTTP share links are resolved over HTTPS without sending cookies
+        // to their insecure URL first.
+        if url.scheme() == "http" {
+            url.set_scheme("https")
+                .map_err(|_| site_fault("INVALID_URL", site, "Invalid share URL"))?;
+        }
+        let client = MetadataClient::new(site, self.site_jar(site)?)?;
+        let resolved = match site {
+            Site::Douyin => douyin::resolve(&client, url, cancel).await?,
+            Site::Xiaohongshu => xiaohongshu::resolve(&client, url, cancel).await?,
+            Site::Wechat => wechat::resolve(&client, url, cancel).await?,
+        };
+        let probe = if !resolved.assets.is_empty() {
+            self.register_collection(&resolved.title, resolved.assets)?
+        } else {
+            if resolved.formats.is_empty() {
+                return Err(site_fault(
+                    "NO_MEDIA",
+                    site,
+                    "No downloadable media in the selected resource",
+                ));
+            }
+            let value = json!({"title":resolved.title,"formats":resolved.formats,"thumbnail":resolved.thumbnail});
+            let (probe, recipe) = media::parse(&value, source)?;
+            self.store
+                .put_document(&format!("media:{}", probe.id), &recipe)?;
+            probe
+        };
+        self.store.put_probe(&probe, source)?;
+        Ok(probe)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn provider_routes_are_exact_hosts() {
+        for (url, site) in [
+            ("https://www.douyin.com/jingxuan?modal_id=123", Site::Douyin),
+            ("https://xhslink.com/a/test", Site::Xiaohongshu),
+            ("https://weixin.qq.com/sph/abc", Site::Wechat),
+        ] {
+            assert_eq!(classify(url).unwrap(), Some(site));
+        }
+        assert!(
+            classify("https://www.douyin.com.evil.test/video/1")
+                .unwrap()
+                .is_none()
+        );
+        assert!(classify("https://secret@www.douyin.com/video/1").is_err());
+        assert!(!Site::Wechat.metadata_host("evil.qq.com"));
+        assert!(!Site::Wechat.cookie_domain("qq.com"));
+        assert_eq!(
+            input_url("复制此链接：https://v.douyin.com/example/。 打开观看")
+                .unwrap()
+                .as_str(),
+            "https://v.douyin.com/example/"
+        );
+        assert!(input_url("两个链接 https://v.douyin.com/one/ https://v.douyin.com/two/").is_err());
+        assert!(input_url("链接 https://evil.test/path").is_err());
+    }
+    #[test]
+    fn unverified_site_quality_requires_explicit_choice() {
+        let (probe, _) = media::parse(&json!({"title":"fixture", "formats":[video_format("original", "https://cdn.test/video.mp4", None, Some(100))]}), &Source::url("https://www.douyin.com/video/1".into())).unwrap();
+        let mut options = crate::model::Options::default();
+        assert!(media::select(&probe, &options).is_err());
+        options.quality = crate::model::Quality::Original;
+        assert!(media::select(&probe, &options).is_ok());
+        options.quality = crate::model::Quality::Balanced;
+        options.variant = Some(probe.variants[0].id.clone());
+        assert!(media::select(&probe, &options).is_ok());
+    }
+}

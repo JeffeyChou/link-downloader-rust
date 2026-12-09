@@ -9,11 +9,16 @@ internal reasoning loop is required.
 Discovery: `dl capabilities`, `dl doctor`, `dl api describe`.
 Transport: `dl api call OPERATION --input request.json` or JSON on stdin (`-`).
 Library: `dl_core::api::call(&engine, operation, input, cancellation_token)`.
+Dedicated site routes and account boundaries are documented in [sites.md](sites.md).
+`api describe` includes site/cookie schemas; connections are 1–32 and max_bytes ≥1.
 
 | Operation | Input | Result / effect |
 | --- | --- | --- |
 | download | url OR source + options | Complete ordinary download, or structured failure |
 | probe / source.register | url OR source | Public metadata; source and credentials remain private |
+| account.login / account.status | site | Official login URL/instructions and cookie counts; no automatic browser or remote-auth claim |
+| account.import | site, cookies | Atomically replace a provider-scoped cookie snapshot |
+| account.clear | site | Logical local cookie removal, not remote logout or secure erasure |
 | expand | id (collection probe), entry | Probe one selected child, never all implicitly |
 | plan / validate | id (probe) + options | Check policy and persist a frozen plan; no payload transfer |
 | plan.get | id (plan) | Read selected options and bound task ID |

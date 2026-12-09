@@ -104,6 +104,19 @@ class Client:
     def retry_job(self, job_id: str):
         return self.call("job.retry", id=job_id)
 
+    def account_login(self, site: str):
+        """Return browser-login instructions; does not start a browser."""
+        return self.call("account.login", site=site)
+
+    def account_status(self, site: str):
+        return self.call("account.status", site=site)
+
+    def account_import(self, site: str, cookies: list):
+        return self.call("account.import", site=site, cookies=cookies)
+
+    def account_clear(self, site: str):
+        return self.call("account.clear", site=site)
+
     def refresh(self, task_id: str):
         return self.call("source.refresh", id=task_id)
 

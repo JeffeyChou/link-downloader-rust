@@ -97,6 +97,31 @@ class SDKTests(unittest.TestCase):
         cli = subprocess.run([self.client.binary, "events", "--data", str(self.directory / "state"), "--after", str(events["cursor"])], capture_output=True, text=True, check=True)
         self.assertEqual(json.loads(cli.stdout)["data"]["cursor"], events["cursor"])
 
+    def test_scoped_accounts_and_schema(self):
+        login = self.client.account_login("wechat")
+        self.assertEqual(login["authentication"], "not_checked")
+        self.assertEqual(login["stored_cookies"], 0)
+        cookie = {"name": "session", "value": "PRIVATE_ACCOUNT_FIXTURE", "domain": ".xiaohongshu.com", "httpOnly": True}
+        imported = self.client.account_import("xiaohongshu", [cookie])
+        self.assertNotIn(cookie["value"], json.dumps(imported))
+        self.assertEqual(self.client.account_status("xiaohongshu")["stored_cookies"], 1)
+        self.assertEqual(self.client.account_status("douyin")["stored_cookies"], 0)
+        with self.assertRaises(DownloadError) as caught:
+            self.client.account_import("wechat", [cookie])
+        self.assertEqual(caught.exception.error["code"], "COOKIE_SCOPE")
+        self.assertNotIn(cookie["value"], json.dumps(caught.exception.result))
+        with self.assertRaises(DownloadError) as malformed:
+            self.client.account_import("xiaohongshu", [{**cookie, "expires": cookie["value"]}])
+        self.assertNotIn(cookie["value"], json.dumps(malformed.exception.result))
+        self.assertEqual(self.client.account_clear("xiaohongshu")["stored_cookies"], 0)
+        command = [self.client.binary, "--data", str(self.directory / "state"), "account", "status", "wechat"]
+        result = subprocess.run(command, capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(result.stdout)["data"]["stored_cookies"], 0)
+        schema = json.loads(subprocess.run([self.client.binary, "api", "describe"], capture_output=True, text=True, check=True).stdout)["data"]["schemas"]
+        self.assertEqual(schema["options"]["properties"]["connections"]["minimum"], 1)
+        self.assertEqual(schema["options"]["properties"]["connections"]["maximum"], 32)
+        self.assertEqual(schema["options"]["properties"]["max_bytes"]["minimum"], 1)
+
     def test_frozen_plan_is_idempotent(self):
         probe = self.client.probe(self.url)
         plan = self.client.plan(probe["id"], output=str(self.directory / "out"))

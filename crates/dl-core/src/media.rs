@@ -326,6 +326,10 @@ pub(crate) fn parse(value: &Value, original: &Source) -> Result<(Probe, Recipe),
                 .iter()
                 .any(|s| s.get("filesize").and_then(Value::as_u64).is_none()),
             audio_only,
+            requires_explicit_quality: format
+                .get("requires_explicit_quality")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
             native_http: streams.iter().all(|s| native(s)),
             transport: if streams.iter().all(|s| native(s)) {
                 "http"
@@ -383,7 +387,12 @@ pub fn select<'a>(probe: &'a Probe, options: &Options) -> Result<&'a Variant, Fa
         let mut candidates: Vec<_> = probe
             .variants
             .iter()
-            .filter(|v| v.audio_only == audio && v.height.unwrap_or(0) <= ceiling && v.supported())
+            .filter(|v| {
+                v.audio_only == audio
+                    && v.height.unwrap_or(0) <= ceiling
+                    && v.supported()
+                    && (!v.requires_explicit_quality || options.quality == Quality::Original)
+            })
             .collect();
         if candidates.is_empty() {
             return Err(Fault::new(

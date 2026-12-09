@@ -166,3 +166,28 @@ See [media-site-acceptance.md](media-site-acceptance.md) and
 agent-interface checks and comparison with the v2.7 source (not a same-host A/B
 run of the original GUI). General file-format tests are not used as website
 coverage evidence. Raw records/artifacts remain under ignored `work/` paths.
+
+## Experimental native site routes and scoped accounts
+
+Added Rust Douyin, Xiaohongshu/Rednote and WeChat Channels resolvers and
+`account.login/status/import/clear` across API, CLI and SDK. Gallery selections
+remain explicit. Metadata cookies are provider-scoped and never forwarded to
+media/CDN transfers. Native formats with unverified resolution, and original-only
+formats, require explicit quality selection. Cookie schema and numeric option
+schema constraints are now discoverable. Workspaces include `docs/sites.md`.
+
+Live qualification remains open: the old Douyin sample no longer exposes the
+expected anonymous share metadata on this run; a fresh Chrome context also
+showed a playback error. This has not been misreported as mandatory login.
+Three freshly browser-discovered Rednote note links redirected to login.
+Channels correctly requests a separate Yuanbao session; a fresh isolated browser
+QR was presented for user authorization. No prior accounts were imported and
+no full download from these three adapters is claimed. See [sites.md](sites.md)
+for boundaries and dated evidence. Further QR/session testing and the changed
+Douyin anonymous protocol remain required.
+
+Local gates passed: 54 ordinary Rust tests plus the explicit real-ffmpeg test,
+strict Clippy, formatting, and all 12 Python SDK/PTY/HLS tests against both debug
+and rebuilt release executables. These include scoped-account privacy and schema
+regressions. Rust LSP is unavailable; Cargo is the Rust validation authority.
+No remote CI, minimum-toolchain, Linux/Windows or live-site success is implied.

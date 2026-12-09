@@ -12,6 +12,10 @@ pub fn describe() -> Value {
      "operations":{
       "download":{"required":["url OR source"],"optional":["output","max_bytes","connections","allow_unknown","quality","variant"],"effect":"resolve, select, transfer, optional merge, verify and publish"},
       "probe":{"required":["url OR source"],"effect":"metadata probe; persists private source"},
+      "account.login":{"required":["site"],"effect":"return official login URL and instructions; never automatically open a browser"},
+      "account.status":{"required":["site"],"effect":"read redacted scoped-session metadata; does not claim the session is authenticated"},
+      "account.import":{"required":["site","cookies"],"effect":"atomically replace this site's private cookie snapshot; no global extractor headers"},
+      "account.clear":{"required":["site"],"effect":"logically remove the local cookie snapshot, not secure erasure or remote logout"},
       "download_probe":{"required":["id"],"optional":["output","max_bytes","connections","allow_unknown","quality","variant"],"effect":"execute selected probe"},
       "expand":{"required":["id","entry"],"effect":"resolve one selected collection entry"},
       "probe.get":{"required":["id"],"effect":"read public metadata"},
@@ -40,8 +44,9 @@ pub fn describe() -> Value {
       "job.retry":{"required":["id"],"effect":"explicitly requeue with original plan/task bindings"},
       "tasks":{"effect":"list persisted snapshots"},"capabilities":{"effect":"discover actual compiled features"}
      },
-     "source":{"url":"absolute HTTP(S) URL","name":"optional filename","headers":"optional string map (private)"},
-     "schemas":{"source":schemars::schema_for!(Source),"options":schemars::schema_for!(crate::model::Options)},
+     "source":{"url":"absolute HTTP(S) URL, or one supported site link inside share text","name":"optional filename","headers":"optional string map (private); dedicated sites use account.import instead"},
+     "schemas":{"source":schemars::schema_for!(Source),"options":schemars::schema_for!(crate::model::Options),"session_cookie":schemars::schema_for!(crate::sites::session::SessionCookie),"site":{"type":"string","enum":["douyin","xiaohongshu","wechat"]}},
+     "accounts":{"cookie_count":{"minimum":1,"maximum":200},"remote_login_validated":false,"docs":"docs/sites.md"},
      "not_an_agent":true
     })
 }
@@ -83,6 +88,29 @@ pub async fn call(
         .cloned()
         .ok_or_else(|| input_error("Input must be an object"))?;
     match operation {
+        "account.login" | "account.status" | "account.import" | "account.clear" => {
+            let site = object
+                .remove("site")
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .ok_or_else(|| input_error("site is required"))?;
+            if operation == "account.import" {
+                let cookies = serde_json::from_value(
+                    object
+                        .remove("cookies")
+                        .ok_or_else(|| input_error("cookies is required"))?,
+                )
+                .map_err(|_| input_error("Invalid scoped cookie input; values are not echoed"))?;
+                empty(object)?;
+                engine.import_site_session(&site, cookies)
+            } else {
+                empty(object)?;
+                if operation == "account.clear" {
+                    engine.clear_site_session(&site)
+                } else {
+                    engine.site_session_status(&site)
+                }
+            }
+        }
         "events" => {
             let after: u64 = serde_json::from_value(object.remove("after").unwrap_or(json!(0)))
                 .map_err(|_| input_error("after must be an unsigned integer"))?;

@@ -145,7 +145,13 @@ impl Engine {
         }
         let key = format!("media:{}", task.probe_id);
         let mut recipe: media::Recipe = self.store.document(&key)?;
-        let (fresh, fresh_recipe) = media::inspect(&self.tools, &original, cancel).await?;
+        let (fresh, fresh_recipe) = if let Some(site) = crate::sites::classify(&original.url)? {
+            let fresh = self.inspect_site(site, &original, cancel).await?;
+            let recipe = self.store.document(&format!("media:{}", fresh.id))?;
+            (fresh, recipe)
+        } else {
+            media::inspect(&self.tools, &original, cancel).await?
+        };
         if !fresh
             .variants
             .iter()
