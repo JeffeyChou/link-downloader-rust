@@ -209,6 +209,14 @@ async fn parallel_transfer_and_idempotent_resume() {
     assert!(matches!(task.status, Status::Completed));
     assert_eq!(std::fs::read(&task.path).unwrap(), *fixture.data);
     assert!(fixture.max_active.load(Ordering::Relaxed) > 1);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&task.path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
     let requests = fixture.requests.load(Ordering::Relaxed);
     let same = engine
         .resume(&task.id, CancellationToken::new())

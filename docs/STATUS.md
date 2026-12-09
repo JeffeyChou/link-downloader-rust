@@ -90,3 +90,16 @@ upstream source import without checking the exact revision's license.
   followed by resume. HLS playlist-level refresh remains unsupported.
 - Dependency metadata exposed uuid's Rust 1.89 requirement; the workspace minimum
   was corrected to 1.89. Actual minimum-toolchain builds are still pending.
+
+## Permission and lifecycle hardening
+
+- New Unix native outputs are created 0600. ffmpeg outputs remain inside a 0700
+  task-owned staging directory until budget/permission checks, then publish 0600.
+  This does not change old files or claim Windows ACL isolation.
+- CLI handles Unix SIGTERM as graceful cancellation, and Windows Ctrl-Break as
+  well as Ctrl-C. Python SDK requests graceful cancellation before force-stop.
+  Windows console/tree behavior is implemented but not locally qualified.
+- Added a Linux/macOS/Windows stable + Linux Rust 1.89 CI matrix. It is configuration,
+  not a completed remote run; this repository has not been pushed anywhere.
+- Local verification: 31 regular Rust tests, real ffmpeg merge test, seven regular
+  Python SDK/PTY/lifecycle tests, two opt-in real HLS tests, format and strict Clippy.

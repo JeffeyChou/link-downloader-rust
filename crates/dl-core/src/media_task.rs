@@ -167,11 +167,53 @@ impl Engine {
                 .await
                 .map_err(|e| Fault::io("merge", e))?;
         }
+        // ffmpeg chooses its own file mode. Keep its output behind a private
+        // directory until permissions and the content budget have been checked.
+        let staging = partial.with_extension("stage");
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        builder.mode(0o700);
+        if let Err(error) = builder.create(&staging).await {
+            if error.kind() != std::io::ErrorKind::AlreadyExists {
+                return Err(Fault::io("merge", error));
+            }
+            if !fs::symlink_metadata(&staging)
+                .await
+                .map_err(|e| Fault::io("merge", e))?
+                .is_dir()
+            {
+                return Err(Fault::new(
+                    "UNSAFE_PATH",
+                    "merge",
+                    "Private staging directory is not a directory",
+                ));
+            }
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o700))
+                .await
+                .map_err(|e| Fault::io("merge", e))?;
+        }
+        let staged = staging.join("output");
+        if let Ok(meta) = fs::symlink_metadata(&staged).await {
+            if !meta.is_file() {
+                return Err(Fault::new(
+                    "UNSAFE_PATH",
+                    "merge",
+                    "Private merge output is not a regular file",
+                ));
+            }
+            fs::remove_file(&staged)
+                .await
+                .map_err(|e| Fault::io("merge", e))?;
+        }
         if inputs.len() == 1 && remux {
             media::remux(
                 &self.tools,
                 &inputs[0],
-                &partial,
+                &staged,
                 task.path
                     .extension()
                     .and_then(|s| s.to_str())
@@ -180,14 +222,14 @@ impl Engine {
             )
             .await?;
         } else if inputs.len() == 1 {
-            fs::copy(&inputs[0], &partial)
+            fs::copy(&inputs[0], &staged)
                 .await
                 .map_err(|e| Fault::io("merge", e))?;
         } else {
             media::merge(
                 &self.tools,
                 inputs,
-                &partial,
+                &staged,
                 task.path
                     .extension()
                     .and_then(|s| s.to_str())
@@ -196,13 +238,13 @@ impl Engine {
             )
             .await?;
         }
-        fs::File::open(&partial)
+        fs::File::open(&staged)
             .await
             .map_err(|e| Fault::io("merge", e))?
             .sync_all()
             .await
             .map_err(|e| Fault::io("merge", e))?;
-        if fs::metadata(&partial)
+        if fs::metadata(&staged)
             .await
             .map_err(|e| Fault::io("merge", e))?
             .len()
@@ -214,6 +256,25 @@ impl Engine {
                 "Merged output exceeds byte budget; inputs retained",
             ));
         }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o600))
+                .await
+                .map_err(|e| Fault::io("merge", e))?;
+            fs::File::open(&staged)
+                .await
+                .map_err(|e| Fault::io("merge", e))?
+                .sync_all()
+                .await
+                .map_err(|e| Fault::io("merge", e))?;
+        }
+        fs::rename(&staged, &partial)
+            .await
+            .map_err(|e| Fault::io("merge", e))?;
+        fs::remove_dir(&staging)
+            .await
+            .map_err(|e| Fault::io("merge", e))?;
         task.status = Status::Finalizing;
         self.store.save_task(task)?;
         Ok(())

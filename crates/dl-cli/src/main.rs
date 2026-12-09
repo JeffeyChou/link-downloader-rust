@@ -156,13 +156,50 @@ fn read_input(path: &str) -> Result<Value, Fault> {
     }
     serde_json::from_slice(&bytes).map_err(|e| input_error(e.to_string()))
 }
+async fn shutdown_signal() {
+    let control_c = async {
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+    #[cfg(unix)]
+    {
+        let terminate = async {
+            match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+                Ok(mut signal) => {
+                    if signal.recv().await.is_none() {
+                        std::future::pending::<()>().await;
+                    }
+                }
+                Err(_) => std::future::pending::<()>().await,
+            }
+        };
+        tokio::select! { _=control_c=>{}, _=terminate=>{} }
+    }
+    #[cfg(windows)]
+    {
+        let control_break = async {
+            match tokio::signal::windows::ctrl_break() {
+                Ok(mut signal) => {
+                    if signal.recv().await.is_none() {
+                        std::future::pending::<()>().await;
+                    }
+                }
+                Err(_) => std::future::pending::<()>().await,
+            }
+        };
+        tokio::select! { _=control_c=>{}, _=control_break=>{} }
+    }
+    #[cfg(not(any(unix, windows)))]
+    control_c.await;
+}
 #[tokio::main]
 async fn main() {
     let cli = Cli::parse();
     let cancel = CancellationToken::new();
     let signal = cancel.clone();
     tokio::spawn(async move {
-        let _ = tokio::signal::ctrl_c().await;
+        shutdown_signal().await;
         signal.cancel();
     });
     let result = run(cli, cancel).await;

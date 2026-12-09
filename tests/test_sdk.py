@@ -1,6 +1,8 @@
 import functools
 import http.server
 import json
+import os
+import time
 from pathlib import Path
 import subprocess
 import sys
@@ -17,6 +19,15 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
+
+class SlowHandler(QuietHandler):
+    def copyfile(self, source, outputfile):
+        try:
+            while chunk := source.read(65536):
+                outputfile.write(chunk)
+                time.sleep(0.05)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
 class SDKTests(unittest.TestCase):
     def setUp(self):
@@ -36,6 +47,35 @@ class SDKTests(unittest.TestCase):
         self.server.server_close()
         self.thread.join()
         self.temp.cleanup()
+
+    def slow_url(self):
+        (self.directory / "slow.bin").write_bytes(b"x" * (4 << 20))
+        self.server.RequestHandlerClass = functools.partial(SlowHandler, directory=self.temp.name)
+        return f"http://127.0.0.1:{self.server.server_port}/slow.bin"
+
+    @unittest.skipUnless(os.name == "posix", "POSIX signal qualification")
+    def test_sdk_timeout_checkpoints_before_raising(self):
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.client.download(self.slow_url(), output=str(self.directory / "out"), timeout=0.5)
+        tasks = self.client.call("tasks")
+        self.assertEqual(len(tasks), 1)
+        self.assertEqual(tasks[0]["status"], "paused")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX SIGTERM qualification")
+    def test_sigterm_is_graceful(self):
+        args = [self.client.binary, "get", self.slow_url(), "--data", str(self.directory / "state"), "-o", str(self.directory / "out")]
+        with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                tasks = self.client.call("tasks")
+                if tasks and tasks[0]["status"] == "downloading":
+                    break
+                time.sleep(0.02)
+            child.terminate()
+            stdout, stderr = child.communicate(timeout=10)
+            self.assertEqual(child.returncode, 130, stdout + stderr)
+            self.assertEqual(json.loads(stdout)["error"]["code"], "CANCELLED")
+            self.assertEqual(self.client.call("tasks")[0]["status"], "paused")
 
     def test_frozen_plan_is_idempotent(self):
         probe = self.client.probe(self.url)

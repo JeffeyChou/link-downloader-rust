@@ -298,6 +298,8 @@ impl Engine {
         }
         let mut open = OpenOptions::new();
         open.read(true).write(true);
+        #[cfg(unix)]
+        open.mode(0o600);
         if exists.is_err() {
             if resume && segments.iter().any(|s| s.done > 0) {
                 return Err(Fault::new(

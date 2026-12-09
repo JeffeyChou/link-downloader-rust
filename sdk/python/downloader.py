@@ -12,6 +12,19 @@ class DownloadError(RuntimeError):
         self.error = result.get("error", {})
         super().__init__(f"{self.error.get('code', 'TRANSPORT_ERROR')}: {self.error.get('message', 'download failed')}")
 
+def _force_stop(child):
+    if child.poll() is not None:
+        return
+    if os.name == "nt":
+        try:
+            subprocess.run(["taskkill", "/PID", str(child.pid), "/T", "/F"], capture_output=True, timeout=10, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    try:
+        child.kill()
+    except ProcessLookupError:
+        pass
+
 class Client:
     def __init__(self, binary: str = "dl", data: str | None = None):
         self.binary = binary
@@ -32,21 +45,25 @@ class Client:
         try:
             process = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                        stderr=subprocess.PIPE, text=True,
-                                       start_new_session=os.name == "posix")
+                                       start_new_session=os.name == "posix",
+                                       creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0)
         except OSError as exc:
             raise DownloadError({"error": {"code": "TRANSPORT_ERROR", "message": "Could not start downloader executable"}}) from exc
         with process as child:
             try:
                 stdout, _stderr = child.communicate(json.dumps(parameters), timeout=timeout)
             except (KeyboardInterrupt, subprocess.TimeoutExpired):
-                if os.name == "posix":
-                    child.send_signal(signal.SIGINT)
-                else:
-                    child.terminate()
+                try:
+                    if os.name == "posix":
+                        child.send_signal(signal.SIGINT)
+                    else:
+                        child.send_signal(getattr(signal, "CTRL_BREAK_EVENT", signal.SIGTERM))
+                except OSError:
+                    _force_stop(child)
                 try:
                     child.communicate(timeout=10)
                 except subprocess.TimeoutExpired:
-                    child.kill()
+                    _force_stop(child)
                     child.communicate()
                 raise
         try:

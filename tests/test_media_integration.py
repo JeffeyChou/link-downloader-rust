@@ -38,6 +38,9 @@ class MediaTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 task = json.loads(result.stdout)["data"]
                 self.assertEqual(task["status"], "completed")
+                if os.name == "posix":
+                    self.assertEqual(Path(task["path"]).stat().st_mode & 0o777, 0o600)
+                self.assertFalse(list((root / "output").glob("*.stage")))
                 self.assertGreaterEqual(len(task["children"]), 3)
                 output = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:format=duration", "-of", "json", task["path"]], check=True, capture_output=True, text=True)
                 metadata = json.loads(output.stdout)

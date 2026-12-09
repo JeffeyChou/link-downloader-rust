@@ -95,12 +95,13 @@ pub(crate) async fn run(
         }
         #[cfg(windows)]
         if let Some(pid) = pid {
-            let _ = Command::new("taskkill")
+            let mut killer = Command::new("taskkill");
+            killer
                 .args(["/PID", &pid.to_string(), "/T", "/F"])
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .status()
-                .await;
+                .kill_on_drop(true);
+            let _ = tokio::time::timeout(Duration::from_secs(10), killer.status()).await;
         }
         let _ = child.kill().await;
         let _ = child.wait().await;

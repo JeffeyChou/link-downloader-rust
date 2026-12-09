@@ -98,3 +98,9 @@ Only a bounded list of recognized signature/expiry query parameters may change.
 Changed resource identity/validators or missing strong validators require a new
 task, not blind append. HTTP validators are server assertions, not cryptographic
 source authenticity. Refreshing a whole HLS playlist is deliberately unsupported.
+
+Unix CLI SIGTERM follows the same checkpoint/cancellation path as Ctrl-C. The
+Python SDK timeout still raises `subprocess.TimeoutExpired` after asking the CLI
+to stop; query `tasks`/`progress` to recover its persisted task ID. Windows uses
+Ctrl-Break where a console is available, with a bounded force-tree fallback; this
+path and Windows ACLs need real-platform qualification.
