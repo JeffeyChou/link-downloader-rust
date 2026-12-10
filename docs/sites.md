@@ -1,6 +1,7 @@
 # Native site adapters (experimental)
 
-Douyin, Xiaohongshu/Rednote and WeChat Channels now have Rust metadata routes.
+Douyin, Xiaohongshu/Rednote, WeChat Channels and public Telegram posts have
+Rust metadata routes.
 They reuse the same probes, explicit collections, plans, native HTTP transfers,
 budgets, media recipes and private SQLite state. No legacy vdl/pandl module is
 called. These routes do not require yt-dlp; ffmpeg remains needed where the
@@ -12,6 +13,30 @@ Channels video passed independent hash and decode checks. Live Photo, Douyin
 galleries/music, private/paid content and broad account coverage are not qualified.
 See the observations below and [sanitized results](native-site-results.json).
 `capabilities.site_adapters` separates implemented media from verified samples.
+
+## Telegram (public posts only)
+
+`dl https://t.me/<channel>/<id>` (also `telegram.me`, `t.me/s/…`, and
+`?single` for one album item) reads Telegram's anonymous web embed
+(`t.me/<channel>/<id>?embed=1&mode=tme`). There is no login, MTProto or Bot API.
+
+- One photo/video becomes an ordinary native HTTP download named
+  `<channel>_<id>.<ext>`; size, validators and resume come from the CDN.
+- Albums become an explicit collection (`<channel>_<id>_<n>`). The CLI lists
+  numbered items; `--files 0,2` downloads them as one budgeted batch.
+  `?single` selects exactly that message of the album.
+- Only HTTPS media on `telesco.pe` / `cdn-telegram.org` is accepted
+  (`SITE_CHANGED` otherwise). Signed CDN URLs stay private.
+- Not available without a login, reported as such: private chats/groups
+  (`t.me/c/…` → `URL_UNSUPPORTED`), deleted/private posts (`CONTENT_UNAVAILABLE`),
+  and media the web view does not publish — large videos, documents, audio
+  (`NO_MEDIA`). CDN tokens expire; a stale unfinished task needs a fresh probe.
+
+Live check (2026-12-09, release): @telegram post 459 (1920×1920 H.264/AAC video,
+5.4 MiB), post 452 (JPEG), @durov album 373 (`?single` and `--files 0,2`, H.264
+videos), plus a text-only post (`NO_MEDIA`), a missing post
+(`CONTENT_UNAVAILABLE`) and a `t.me/c/` link (`URL_UNSUPPORTED`). Videos were
+decoded fully with ffmpeg. Sample-level only, not Telegram-wide qualification.
 
 ## Routes and selection
 

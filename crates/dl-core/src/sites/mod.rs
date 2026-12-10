@@ -4,6 +4,7 @@ mod douyin;
 mod json_page;
 mod mp4;
 pub mod session;
+mod telegram;
 mod wechat;
 mod xiaohongshu;
 
@@ -25,6 +26,8 @@ pub(crate) enum Site {
     Douyin,
     Xiaohongshu,
     Wechat,
+    /// Public posts only; never has an account/session.
+    Telegram,
 }
 impl Site {
     pub fn named(name: &str) -> Result<Self, Fault> {
@@ -44,6 +47,7 @@ impl Site {
             Self::Douyin => "douyin",
             Self::Xiaohongshu => "xiaohongshu",
             Self::Wechat => "wechat",
+            Self::Telegram => "telegram",
         }
     }
     pub fn login_url(self) -> &'static str {
@@ -51,6 +55,7 @@ impl Site {
             Self::Douyin => "https://www.douyin.com/",
             Self::Xiaohongshu => "https://www.xiaohongshu.com/explore",
             Self::Wechat => "https://yuanbao.tencent.com/",
+            Self::Telegram => "https://t.me/",
         }
     }
     fn cookie_domain(self, host: &str) -> bool {
@@ -58,6 +63,7 @@ impl Site {
             Self::Douyin => within(host, "douyin.com") || within(host, "iesdouyin.com"),
             Self::Xiaohongshu => within(host, "xiaohongshu.com") || within(host, "rednote.com"),
             Self::Wechat => within(host, "yuanbao.tencent.com") || host == "channels.weixin.qq.com",
+            Self::Telegram => false,
         }
     }
     fn metadata_host(self, host: &str) -> bool {
@@ -85,6 +91,7 @@ impl Site {
                 host,
                 "weixin.qq.com" | "channels.weixin.qq.com" | "yuanbao.tencent.com"
             ),
+            Self::Telegram => matches!(host, "t.me" | "telegram.me" | "www.telegram.me"),
         }
     }
 }
@@ -139,9 +146,14 @@ fn input_url(text: &str) -> Result<Url, Fault> {
         .unwrap_or("")
         .trim_end_matches(['。', '，', '！', '；', ')', ',', '.']);
     let url = safe_url(candidate)?;
-    if ![Site::Douyin, Site::Xiaohongshu, Site::Wechat]
-        .iter()
-        .any(|s| s.metadata_host(url.host_str().unwrap_or("")))
+    if ![
+        Site::Douyin,
+        Site::Xiaohongshu,
+        Site::Wechat,
+        Site::Telegram,
+    ]
+    .iter()
+    .any(|s| s.metadata_host(url.host_str().unwrap_or("")))
     {
         return Err(Fault::new(
             "INVALID_URL",
@@ -154,9 +166,14 @@ fn input_url(text: &str) -> Result<Url, Fault> {
 pub(crate) fn classify(text: &str) -> Result<Option<Site>, Fault> {
     let url = input_url(text)?;
     let host = url.host_str().unwrap_or("");
-    Ok([Site::Douyin, Site::Xiaohongshu, Site::Wechat]
-        .into_iter()
-        .find(|s| s.metadata_host(host)))
+    Ok([
+        Site::Douyin,
+        Site::Xiaohongshu,
+        Site::Wechat,
+        Site::Telegram,
+    ]
+    .into_iter()
+    .find(|s| s.metadata_host(host)))
 }
 fn site_fault(code: &str, site: Site, message: &str) -> Fault {
     let mut error = Fault::new(code, "site", &format!("{}: {message}", site.key()));
@@ -342,6 +359,7 @@ async fn bounded(
         }
     }
 }
+#[derive(Debug)]
 pub(super) struct Resolved {
     pub title: String,
     pub formats: Vec<Value>,
@@ -461,7 +479,17 @@ impl Engine {
             Site::Douyin => douyin::resolve(&client, url, cancel).await?,
             Site::Xiaohongshu => xiaohongshu::resolve(&client, url, cancel).await?,
             Site::Wechat => wechat::resolve(&client, url, cancel).await?,
+            Site::Telegram => telegram::resolve(&client, url, cancel).await?,
         };
+        // A single public Telegram media item is an ordinary native HTTP file:
+        // size, validators and resume come from the CDN response. The signed
+        // CDN URL is the private source of this probe.
+        if site == Site::Telegram && resolved.assets.len() == 1 {
+            let asset = resolved.assets.into_iter().next().expect("one asset");
+            let probe = http::inspect(&self.client, &asset, cancel).await?;
+            self.store.put_probe(&probe, &asset)?;
+            return Ok(probe);
+        }
         self.save_site_metadata(site, resolved, source)
     }
     fn save_site_metadata(
@@ -512,6 +540,8 @@ mod tests {
             ("https://www.douyin.com/jingxuan?modal_id=123", Site::Douyin),
             ("https://xhslink.com/a/test", Site::Xiaohongshu),
             ("https://weixin.qq.com/sph/abc", Site::Wechat),
+            ("https://t.me/telegram/459", Site::Telegram),
+            ("https://telegram.me/s/durov/373", Site::Telegram),
         ] {
             assert_eq!(classify(url).unwrap(), Some(site));
         }
@@ -523,6 +553,12 @@ mod tests {
         assert!(classify("https://secret@www.douyin.com/video/1").is_err());
         assert!(!Site::Wechat.metadata_host("evil.qq.com"));
         assert!(!Site::Wechat.cookie_domain("qq.com"));
+        assert!(!Site::Telegram.metadata_host("t.me.evil.test"));
+        assert!(!Site::Telegram.cookie_domain("t.me"));
+        assert!(
+            Site::named("telegram").is_err(),
+            "Telegram has no account route"
+        );
         assert_eq!(
             input_url("复制此链接：https://v.douyin.com/example/。 打开观看")
                 .unwrap()

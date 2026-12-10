@@ -27,15 +27,24 @@ pub async fn download(
     let probe = engine.probe(Source::url(url), cancel.clone()).await?;
     if probe.content_type == COLLECTION {
         eprintln!(
-            "This link is a playlist/collection with {} item(s):",
+            "This link is a playlist/gallery with {} item(s) (choose with --files 0,2,…):",
             probe.entries.len()
         );
-        for (n, entry) in probe.entries.iter().take(20).enumerate() {
-            eprintln!("  {:>2}. {}", n + 1, entry.title);
+        for (n, entry) in probe.entries.iter().take(50).enumerate() {
+            eprintln!("  {n:>4}  {}", entry.title);
         }
-        if probe.entries.len() > 20 {
-            eprintln!("  … {} more", probe.entries.len() - 20);
+        if probe.entries.len() > 50 {
+            eprintln!("  … {} more", probe.entries.len() - 50);
         }
+        let mut options = options;
+        let Some(files) = options.files.take() else {
+            return Err(Fault::new(
+                "SELECTION_REQUIRED",
+                "plan",
+                "Choose the items to download; nothing is selected implicitly",
+            ));
+        };
+        return download_items(&engine, &probe, &files, options, cancel).await;
     }
     if probe.content_type == "application/x-bittorrent" && probe.entries.len() > 1 {
         eprintln!("Torrent files (choose with --files 0,2,…; default all):");
@@ -76,6 +85,61 @@ pub async fn download(
     })
     .await?;
     finished(&task);
+    Ok(())
+}
+
+/// Explicitly selected collection items share one batch budget.
+async fn download_items(
+    engine: &Engine,
+    probe: &dl_core::model::Probe,
+    files: &[usize],
+    options: Options,
+    cancel: CancellationToken,
+) -> Result<(), Fault> {
+    let mut ids = Vec::new();
+    for n in files {
+        let entry = probe.entries.get(*n).ok_or_else(|| {
+            Fault::new(
+                "NOT_FOUND",
+                "plan",
+                &format!("There is no item {n}; numbers start at 0"),
+            )
+        })?;
+        status(&format!("Resolving item {n}: {}", entry.title));
+        let item = engine.expand(&probe.id, &entry.id, cancel.clone()).await?;
+        if !ids.contains(&item.id) {
+            ids.push(item.id);
+        }
+    }
+    let batch = engine.plan_batch(&ids, options)?;
+    let size = if batch.unknown_items > 0 {
+        format!(
+            "{} + {} of unknown size",
+            bytes(batch.known_bytes),
+            batch.unknown_items
+        )
+    } else {
+        bytes(batch.known_bytes)
+    };
+    status(&format!("{} item(s) · {size}", batch.plans.len()));
+    let batch_id = batch.id.clone();
+    let result = with_progress(
+        engine,
+        async { engine.execute_batch(&batch_id, cancel).await },
+        || {
+            // Show the first selected item that is not complete yet.
+            let batch = engine.batch(&batch_id).ok()?;
+            batch.plans.iter().find_map(|plan| {
+                let id = plan.task_id.clone()?;
+                let task = engine.task(&id).ok()?;
+                (!matches!(task.status, Status::Completed)).then_some(id)
+            })
+        },
+    )
+    .await?;
+    for task in &result.tasks {
+        finished(task);
+    }
     Ok(())
 }
 
@@ -197,11 +261,9 @@ pub fn report(fault: &Fault) {
         "NO_SUITABLE_VARIANT" => {
             Some("Try another quality: -q balanced | small | original | audio.".into())
         }
-        "SELECTION_REQUIRED" => Some(
-            "dl downloads one item at a time: open the item you want and pass its own link.\n\
-             Scripts can select entries through the JSON API (docs/api.md)."
-                .into(),
-        ),
+        "SELECTION_REQUIRED" => {
+            Some("Choose items by number, e.g. --files 0,2 (numbers are listed above).".into())
+        }
         "AUTH_REQUIRED" | "SITE_CHALLENGE" => {
             Some("The site wants a login. See `dl account status <site>` and docs/sites.md.".into())
         }
@@ -218,11 +280,11 @@ pub fn report(fault: &Fault) {
 }
 
 /// Run a transfer while redrawing one progress line on an interactive stderr.
-async fn with_progress(
+async fn with_progress<T>(
     engine: &Engine,
-    transfer: impl Future<Output = Result<Task, Fault>>,
+    transfer: impl Future<Output = Result<T, Fault>>,
     task_id: impl Fn() -> Option<String>,
-) -> Result<Task, Fault> {
+) -> Result<T, Fault> {
     let mut meter = Meter::new(std::io::stderr().is_terminal());
     let mut transfer = std::pin::pin!(transfer);
     let mut tick = tokio::time::interval(Duration::from_millis(250));

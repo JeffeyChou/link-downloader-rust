@@ -363,3 +363,24 @@ via its official `.torrent` URL (27 s) and a bare DHT magnet (26 s); both
 matched Debian's published SHA-256. Full Rust suite, strict Clippy, formatting,
 formal gate and 10 Python SDK/media tests (release, `DL_TEST_MEDIA=1`) passed.
 Not covered: seeding, inbound peers, v2-only torrents, Windows.
+
+
+## Public Telegram posts and CLI item selection (2026-12-09)
+
+Per the user's scope decision, Telegram support is public posts only: no login,
+MTProto or Bot API. A native resolver reads the anonymous t.me embed. Single
+media become native HTTP probes (size/validators/resume from the CDN); albums
+become explicit collections; `?single` selects one album message. Media hosts
+are restricted to HTTPS telesco.pe/cdn-telegram.org. Private `t.me/c/` links,
+missing/private posts and media not published to the web view fail with
+explicit codes. Telegram has no account route.
+
+The CLI now lists numbered items for any collection (Telegram albums,
+Xiaohongshu galleries, yt-dlp playlists) and `--files 0,2` expands the chosen
+entries into one shared-budget batch. Nothing is selected implicitly.
+
+Evidence: three Telegram unit tests on synthetic embed markup (routes, album
+parsing, `?single`, too-large media, error page, foreign CDN refusal) plus route
+tests. Live release checks against @telegram/@durov public posts are recorded in
+docs/sites.md (videos decoded fully with ffmpeg). Full Rust suite, Clippy and
+formatting passed.

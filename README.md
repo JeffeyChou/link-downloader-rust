@@ -22,7 +22,7 @@ Useful options:
 | `-q balanced\|small\|original\|audio` | Video quality; balanced is at most 1080p |
 | `--max-bytes 4G` | Size cap (default 1G); accepts K/M/G/T suffixes |
 | `--allow-unknown` | Allow sources whose size is not known in advance |
-| `--files 0,2` | Torrent only: which files to download (listed before the transfer) |
+| `--files 0,2` | Which torrent files or playlist/album items to download (numbers are listed) |
 | `--json` | Print one JSON result for scripts instead of text |
 
 Other everyday commands: `dl tasks` lists downloads with their IDs, `dl resume ID`
@@ -68,7 +68,8 @@ Optional [durable jobs and an explicit worker](docs/jobs.md), plus cursor-based
 task/job events, reuse the same state. Finite unencrypted HLS (TS and fMP4) uses
 native fragment tasks.
 [Experimental native site adapters and scoped accounts](docs/sites.md) cover
-Douyin, Xiaohongshu/Rednote and WeChat Channels. Sampled native video downloads
+Douyin, Xiaohongshu/Rednote, WeChat Channels and public Telegram posts (photos,
+videos and albums the anonymous web view publishes; no Telegram login). Sampled native video downloads
 passed for all three, plus explicit Xiaohongshu image selections. Douyin passed
 without imported cookies and at 1080p with anonymous browser guest cookies.
 These are sample-level checks, not full site parity; see the documented limits.

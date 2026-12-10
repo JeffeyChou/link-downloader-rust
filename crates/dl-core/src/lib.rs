@@ -586,10 +586,11 @@ pub fn capabilities() -> serde_json::Value {
      "external_processes_required":[],
      "bittorrent":{"library":"librqbit 9.1.0","sources":["magnet","http_torrent_file","local_torrent_file"],"file_selection":"options.files","piece_verification":"sha1_by_librqbit","dht":true,"trackers":true,"inbound_listener":false,"seed_after_completion":false,"docs":"docs/torrent.md"},
      "optional":{"yt-dlp":"metadata, bounded collections and direct HTTP media tracks","ffmpeg":"stream-copy merge; no re-encoding"},
-     "not_yet_connected":["DASH, encrypted/byterange/live HLS","cloud drives","Telegram","BitTorrent seeding/inbound peers","Gopeed extension"],
+     "not_yet_connected":["DASH, encrypted/byterange/live HLS","cloud drives","Telegram login/MTProto (private chats, documents, large media)","BitTorrent seeding/inbound peers","Gopeed extension"],
      "site_adapters":{
         "douyin":{"backend":"native","state":"experimental","media":["video","gallery","live_photo","music"],"anonymous_first":true,"download_verified":true,"verified_media":["video"],"verification_scope":"one work, anonymous mobile and anonymous-guest desktop formats"},
         "xiaohongshu":{"backend":"native","state":"experimental","media":["video","gallery","live_photo"],"full_share_parameters":true,"download_verified":true,"verified_media":["video","gallery"],"verification_scope":"one video, one image note, three of nine images in another note"},
+        "telegram":{"backend":"native","state":"experimental","media":["photo","video","album"],"account":"none","public_posts_only":true,"download_verified":true,"verified_media":["photo","video","album"],"verification_scope":"public posts of @telegram and @durov, 2026-12-09","docs":"docs/sites.md"},
         "wechat":{"backend":"native","state":"experimental","media":["unencrypted_video"],"account":"yuanbao","download_verified":true,"verified_media":["unencrypted_video"],"verification_scope":"one authorized sample, explicit and default-balanced flows"}
      },
      "site_verification":{"date":"2026-12-09","scope":"sample_only","results":"docs/native-site-results.json"},
