@@ -10,6 +10,7 @@ policy, checkpoints and structured errors. No legacy Go/Python business modules.
 ./dl doctor                       # shows whether yt-dlp / ffmpeg are available
 ./dl 'https://www.youtube.com/watch?v=VIDEO_ID'
 ./dl 'https://example.org/archive.zip' -o ~/Downloads
+./dl 'magnet:?xt=urn:btih:…'      # or a .torrent URL / local .torrent file
 ```
 
 `dl URL` (same as `dl get URL`) shows a progress bar and prints `Saved: <path>`.
@@ -21,6 +22,7 @@ Useful options:
 | `-q balanced\|small\|original\|audio` | Video quality; balanced is at most 1080p |
 | `--max-bytes 4G` | Size cap (default 1G); accepts K/M/G/T suffixes |
 | `--allow-unknown` | Allow sources whose size is not known in advance |
+| `--files 0,2` | Torrent only: which files to download (listed before the transfer) |
 | `--json` | Print one JSON result for scripts instead of text |
 
 Other everyday commands: `dl tasks` lists downloads with their IDs, `dl resume ID`
@@ -70,7 +72,10 @@ Douyin, Xiaohongshu/Rednote and WeChat Channels. Sampled native video downloads
 passed for all three, plus explicit Xiaohongshu image selections. Douyin passed
 without imported cookies and at 1080p with anonymous browser guest cookies.
 These are sample-level checks, not full site parity; see the documented limits.
-DASH, additional providers and Gopeed remain unimplemented.
+[BitTorrent](docs/torrent.md) (magnet, `.torrent` URL or file) runs on the
+embedded librqbit library with file selection, budgets, verified-piece resume
+and no seeding after completion. DASH, additional providers and Gopeed remain
+unimplemented.
 
 Transfer arithmetic and whole-file response guards have all-u64 Z3 checks, with
 explicit limits.

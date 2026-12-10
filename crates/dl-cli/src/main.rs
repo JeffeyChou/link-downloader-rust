@@ -19,6 +19,8 @@ Examples:
   dl 'https://www.youtube.com/watch?v=VIDEO_ID'
   dl 'https://example.org/file.zip' -o ~/Downloads
   dl 'https://www.youtube.com/watch?v=VIDEO_ID' -q audio
+  dl 'magnet:?xt=urn:btih:…' --files 0,2
+  dl ./ubuntu.iso.torrent -o ~/Downloads --max-bytes 8G
   dl resume TASK_ID
 
 Video sites such as YouTube need yt-dlp (and ffmpeg to merge video+audio).
@@ -29,7 +31,7 @@ Run `dl doctor` to check them. Scripts and agents: add --json, or see
 #[command(
     name = "dl",
     version,
-    about = "Download a link: files, YouTube/Bilibili videos, HLS streams.",
+    about = "Download a link: files, YouTube/Bilibili videos, HLS streams, torrents.",
     after_help = AFTER_HELP
 )]
 struct Cli {
@@ -194,6 +196,9 @@ struct TransferArgs {
     /// Exact format ID from `dl probe` (overrides --quality).
     #[arg(long, hide = true)]
     variant: Option<String>,
+    /// Torrent only: numbers of the files to download, e.g. 0,3 (default: all).
+    #[arg(long, value_delimiter = ',')]
+    files: Option<Vec<usize>>,
 }
 impl From<TransferArgs> for Options {
     fn from(a: TransferArgs) -> Self {
@@ -204,6 +209,7 @@ impl From<TransferArgs> for Options {
             allow_unknown: a.allow_unknown,
             quality: serde_json::from_value(json!(a.quality)).expect("clap validated quality"),
             variant: a.variant,
+            files: a.files,
         }
     }
 }
@@ -233,10 +239,32 @@ fn parse_size(text: &str) -> Result<u64, String> {
 /// (with spaces) and anything that already names a scheme pass unchanged.
 fn normalize_url(url: String) -> String {
     let trimmed = url.trim();
+    let local = std::path::Path::new(trimmed);
+    if trimmed.to_ascii_lowercase().ends_with(".torrent")
+        && !trimmed.contains("://")
+        && local.is_file()
+        && let Ok(path) = std::path::absolute(local)
+    {
+        return file_url(&path);
+    }
     if !trimmed.contains("://") && !trimmed.contains(char::is_whitespace) && trimmed.contains('.') {
         format!("https://{trimmed}")
     } else {
         url
+    }
+}
+/// `file://` URL for a local torrent file, escaping characters URL parsing
+/// would otherwise treat as query/fragment/escape delimiters.
+fn file_url(path: &std::path::Path) -> String {
+    let text = path.to_string_lossy().replace('\\', "/");
+    let text = text
+        .replace('%', "%25")
+        .replace('#', "%23")
+        .replace('?', "%3F");
+    if text.starts_with('/') {
+        format!("file://{text}")
+    } else {
+        format!("file:///{text}")
     }
 }
 fn default_home() -> PathBuf {
@@ -517,6 +545,14 @@ mod tests {
             "https://www.youtube.com/watch?v=x"
         );
         assert_eq!(normalize_url("http://a.b/c".into()), "http://a.b/c");
+        assert_eq!(
+            normalize_url("magnet:?xt=urn:btih:x".into()),
+            "magnet:?xt=urn:btih:x"
+        );
+        assert_eq!(
+            file_url(std::path::Path::new("/tmp/a b#1?.torrent")),
+            "file:///tmp/a b%231%3F.torrent"
+        );
         let share = "看看这个 https://v.douyin.com/abc/ 复制此链接";
         assert_eq!(normalize_url(share.into()), share);
     }

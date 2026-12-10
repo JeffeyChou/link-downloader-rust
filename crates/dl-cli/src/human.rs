@@ -37,6 +37,19 @@ pub async fn download(
             eprintln!("  … {} more", probe.entries.len() - 20);
         }
     }
+    if probe.content_type == "application/x-bittorrent" && probe.entries.len() > 1 {
+        eprintln!("Torrent files (choose with --files 0,2,…; default all):");
+        for entry in probe.entries.iter().take(50) {
+            let (title, size) = torrent_entry(&entry.title);
+            eprintln!("  {:>4}  {:>10}  {title}", entry.id, size);
+        }
+        if probe.entries.len() > 50 {
+            eprintln!(
+                "  … {} more (add --json probe for all)",
+                probe.entries.len() - 50
+            );
+        }
+    }
     let quality = options.quality;
     let plan = engine.plan(&probe.id, options)?;
     let size = plan
@@ -263,7 +276,8 @@ impl Meter {
             }
         }
         self.last = Some((now, done));
-        let line = if matches!(progress.status, Status::Finalizing) {
+        let complete = progress.total_bytes.is_some_and(|t| t > 0 && done >= t);
+        let line = if matches!(progress.status, Status::Finalizing) || complete {
             "  finishing (merging/verifying)…".to_string()
         } else {
             let rate = if done > base && self.started.elapsed() > Duration::from_millis(500) {
@@ -308,9 +322,22 @@ impl Meter {
     }
 }
 
+/// Torrent entry titles are `path (N bytes)`.
+fn torrent_entry(title: &str) -> (&str, String) {
+    title
+        .strip_suffix(" bytes)")
+        .and_then(|t| t.rsplit_once(" ("))
+        .and_then(|(path, n)| n.parse().ok().map(|n| (path, bytes(n))))
+        .unwrap_or((title, String::new()))
+}
+
 fn finished(task: &Task) {
-    if task.artifacts.is_empty() {
+    if task.artifacts.len() != 1 {
         println!("Saved: {}", task.path.display());
+    }
+    if task.artifacts.len() > 20 {
+        println!("({} files)", task.artifacts.len());
+        return;
     }
     for artifact in &task.artifacts {
         println!(
@@ -347,6 +374,12 @@ fn status_word(status: &Status) -> &'static str {
 fn host(url: &str) -> &str {
     if url.contains(char::is_whitespace) {
         return "shared link";
+    }
+    if url.starts_with("magnet:") {
+        return "magnet link";
+    }
+    if url.starts_with("file:") {
+        return "local file";
     }
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
     let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
@@ -390,9 +423,18 @@ mod tests {
         assert_eq!(bytes(1536), "1.5 KiB");
         assert_eq!(bytes(1 << 30), "1.0 GiB");
         assert_eq!(clock(59), "0:59");
+        assert_eq!(
+            torrent_entry("a/b.iso (2048 bytes)"),
+            ("a/b.iso", "2.0 KiB".to_string())
+        );
+        assert_eq!(torrent_entry("odd"), ("odd", String::new()));
         assert_eq!(clock(3725), "1:02:05");
         assert_eq!(host("https://x.y/v?sig=secret"), "x.y");
         assert_eq!(host("https://user:pw@x.y:8080/v"), "x.y:8080");
         assert_eq!(host("看 https://v.douyin.com/a/"), "shared link");
+        assert_eq!(
+            host("magnet:?xt=urn:btih:x&tr=https://t/passkey"),
+            "magnet link"
+        );
     }
 }

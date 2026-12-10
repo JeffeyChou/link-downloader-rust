@@ -105,6 +105,10 @@ pub struct Options {
     pub quality: Quality,
     #[serde(default)]
     pub variant: Option<String>,
+    /// Torrent file indices (probe entry IDs) to download; default all files.
+    #[serde(default)]
+    #[schemars(length(min = 1, max = 100000))]
+    pub files: Option<Vec<usize>>,
 }
 fn default_output() -> PathBuf {
     PathBuf::from(".")
@@ -124,6 +128,7 @@ impl Default for Options {
             allow_unknown: false,
             quality: Quality::Balanced,
             variant: None,
+            files: None,
         }
     }
 }
@@ -134,6 +139,17 @@ impl Options {
                 "INVALID_ARGUMENT",
                 "policy",
                 "connections must be 1..32 and max_bytes must be positive",
+            ));
+        }
+        if self
+            .files
+            .as_ref()
+            .is_some_and(|files| files.is_empty() || files.len() > 100_000)
+        {
+            return Err(Fault::new(
+                "INVALID_ARGUMENT",
+                "policy",
+                "files must list 1..100000 torrent file indices",
             ));
         }
         Ok(())

@@ -18,6 +18,7 @@ mod refresh;
 mod safety;
 pub mod sites;
 mod store;
+mod torrent;
 mod transfer;
 mod workspace;
 
@@ -29,11 +30,13 @@ use tokio::{
     io::AsyncReadExt,
 };
 use tokio_util::sync::CancellationToken;
+pub use torrent::TorrentConfig;
 
 pub struct Engine {
     store: store::Store,
     client: http::Client,
     tools: media::Tools,
+    torrent: torrent::TorrentConfig,
 }
 impl Engine {
     pub fn open(home: impl AsRef<Path>) -> Result<Self, Fault> {
@@ -44,17 +47,32 @@ impl Engine {
             store: store::Store::open(home.as_ref())?,
             client: http::client()?,
             tools,
+            torrent: torrent::TorrentConfig::default(),
         })
+    }
+    /// Override BitTorrent networking (for example, loopback-only tests).
+    pub fn with_torrent_config(mut self, config: TorrentConfig) -> Self {
+        self.torrent = config;
+        self
     }
     pub async fn probe(&self, source: Source, cancel: CancellationToken) -> Result<Probe, Fault> {
         // New immutable metadata records do not mutate active transfer state.
         self.inspect(&source, &cancel).await
     }
     async fn inspect(&self, source: &Source, cancel: &CancellationToken) -> Result<Probe, Fault> {
+        if let Some(input) = torrent::recognize(&source.url) {
+            let probe = self.inspect_torrent(input, source, cancel).await?;
+            self.store.put_probe(&probe, source)?;
+            return Ok(probe);
+        }
         if let Some(site) = sites::classify(&source.url)? {
             return self.inspect_site(site, source, cancel).await;
         }
         let probe = match http::inspect(&self.client, source, cancel).await {
+            Ok(probe) if probe.content_type.starts_with(torrent::CONTENT_TYPE) => {
+                self.inspect_torrent(torrent::Input::Remote, source, cancel)
+                    .await?
+            }
             Ok(probe) => probe,
             Err(fault) if fault.code == "NEEDS_EXTRACTOR" => {
                 let (probe, recipe) =
@@ -129,6 +147,10 @@ impl Engine {
         }
         if !probe.variants.is_empty() {
             return self.start_media(probe, options, cancel).await;
+        }
+        if probe.content_type == torrent::CONTENT_TYPE {
+            let task = self.prepare_torrent(&probe, options).await?;
+            return self.run_torrent(task, cancel).await;
         }
         let task = self.prepare(&probe, options).await?;
         self.run(task, probe, source, cancel, false).await
@@ -223,6 +245,9 @@ impl Engine {
         if task.variant.is_some() && !matches!(task.status, Status::Completed) {
             return self.resume_media(task, cancel).await;
         }
+        if self.is_torrent(&task)? {
+            return self.run_torrent(task, cancel).await;
+        }
         self.resume_native(task, cancel).await
     }
     async fn resume_native(&self, task: Task, cancel: CancellationToken) -> Result<Task, Fault> {
@@ -242,16 +267,7 @@ impl Engine {
         cancel: CancellationToken,
     ) -> Result<Task, Fault> {
         if matches!(task.status, Status::Completed) {
-            for artifact in &task.artifacts {
-                let (size, digest) = hash(&artifact.path).await?;
-                if size != artifact.size || digest != artifact.sha256 {
-                    return Err(Fault::new(
-                        "ARTIFACT_CHANGED",
-                        "verify",
-                        "Completed output has changed",
-                    ));
-                }
-            }
+            verify_artifacts(&task).await?;
             return Ok(task);
         }
         let (probe, source) = self.store.probe(&task.probe_id)?;
@@ -460,6 +476,26 @@ impl Engine {
         Ok(task)
     }
 }
+/// Recheck every completed artifact against its recorded size and SHA-256.
+async fn verify_artifacts(task: &Task) -> Result<(), Fault> {
+    for artifact in &task.artifacts {
+        let (size, digest) = hash(&artifact.path).await?;
+        if size != artifact.size || digest != artifact.sha256 {
+            return Err(Fault::new(
+                "ARTIFACT_CHANGED",
+                "verify",
+                "Completed output has changed",
+            ));
+        }
+    }
+    Ok(())
+}
+impl Engine {
+    fn is_torrent(&self, task: &Task) -> Result<bool, Fault> {
+        Ok(task.variant.is_none()
+            && self.store.probe(&task.probe_id)?.0.content_type == torrent::CONTENT_TYPE)
+    }
+}
 fn with_probe(mut fault: Fault, probe: &Probe) -> Fault {
     fault.probe_id = Some(probe.id.clone());
     fault
@@ -546,10 +582,11 @@ pub fn capabilities() -> serde_json::Value {
     serde_json::json!({
      "implementation":"rust-native", "schema_version":model::SCHEMA_VERSION,
      "operations":api::describe()["operations"].as_object().map(|ops|ops.keys().cloned().collect::<Vec<_>>()).unwrap_or_default(),
-     "native":["http","https","parallel_ranges","sqlite_checkpoints","source_validators","sha256","structured_errors","finite_unencrypted_hls","explicit_verified_source_refresh","durable_jobs","explicit_worker","event_journal"],
+     "native":["http","https","parallel_ranges","sqlite_checkpoints","source_validators","sha256","structured_errors","finite_unencrypted_hls","explicit_verified_source_refresh","durable_jobs","explicit_worker","event_journal","bittorrent"],
      "external_processes_required":[],
+     "bittorrent":{"library":"librqbit 9.1.0","sources":["magnet","http_torrent_file","local_torrent_file"],"file_selection":"options.files","piece_verification":"sha1_by_librqbit","dht":true,"trackers":true,"inbound_listener":false,"seed_after_completion":false,"docs":"docs/torrent.md"},
      "optional":{"yt-dlp":"metadata, bounded collections and direct HTTP media tracks","ffmpeg":"stream-copy merge; no re-encoding"},
-     "not_yet_connected":["DASH, encrypted/byterange/live HLS","cloud drives","Telegram","BitTorrent","Gopeed extension"],
+     "not_yet_connected":["DASH, encrypted/byterange/live HLS","cloud drives","Telegram","BitTorrent seeding/inbound peers","Gopeed extension"],
      "site_adapters":{
         "douyin":{"backend":"native","state":"experimental","media":["video","gallery","live_photo","music"],"anonymous_first":true,"download_verified":true,"verified_media":["video"],"verification_scope":"one work, anonymous mobile and anonymous-guest desktop formats"},
         "xiaohongshu":{"backend":"native","state":"experimental","media":["video","gallery","live_photo"],"full_share_parameters":true,"download_verified":true,"verified_media":["video","gallery"],"verification_scope":"one video, one image note, three of nine images in another note"},

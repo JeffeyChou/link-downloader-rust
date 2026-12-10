@@ -44,7 +44,7 @@ pub fn describe() -> Value {
       "job.retry":{"required":["id"],"effect":"explicitly requeue with original plan/task bindings"},
       "tasks":{"effect":"list persisted snapshots"},"capabilities":{"effect":"discover actual compiled features"}
      },
-     "source":{"url":"absolute HTTP(S) URL, or one supported site link inside share text","name":"optional filename","headers":"optional string map (private); dedicated sites use account.import instead"},
+     "source":{"url":"absolute HTTP(S) URL, magnet link, file:// .torrent path, or one supported site link inside share text","name":"optional filename","headers":"optional string map (private); dedicated sites use account.import instead"},
      "schemas":{"source":schemars::schema_for!(Source),"options":schemars::schema_for!(crate::model::Options),"session_cookie":schemars::schema_for!(crate::sites::session::SessionCookie),"site":{"type":"string","enum":["douyin","xiaohongshu","wechat"]}},
      "accounts":{"cookie_count":{"minimum":1,"maximum":200},"remote_login_validated":false,"docs":"docs/sites.md"},
      "not_an_agent":true

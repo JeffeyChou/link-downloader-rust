@@ -35,7 +35,25 @@ impl Engine {
             ));
         }
         let mut notes = vec![];
-        let size = if probe.variants.is_empty() {
+        let size = if probe.content_type == crate::torrent::CONTENT_TYPE {
+            let (_, total) = self
+                .torrent_selection(&probe.id, options.files.as_deref())
+                .map_err(|e| with_probe(e, &probe))?;
+            notes.push(
+                "BitTorrent uploads to peers only while downloading; no seeding after completion"
+                    .into(),
+            );
+            Some(total)
+        } else if options.files.is_some() {
+            return Err(with_probe(
+                Fault::new(
+                    "INVALID_ARGUMENT",
+                    "plan",
+                    "files selects torrent files only",
+                ),
+                &probe,
+            ));
+        } else if probe.variants.is_empty() {
             probe.size
         } else {
             let selected = media::select(&probe, &options).map_err(|e| with_probe(e, &probe))?;
@@ -97,7 +115,9 @@ impl Engine {
             self.store.task(id)?
         } else {
             let (probe, source) = self.store.probe(&plan.probe_id)?;
-            let task = if probe.variants.is_empty() {
+            let task = if probe.content_type == crate::torrent::CONTENT_TYPE {
+                self.prepare_torrent(&probe, plan.options.clone()).await?
+            } else if probe.variants.is_empty() {
                 let fresh = http::inspect(&self.client, &source, &cancel).await?;
                 check_source_identity(&probe, &fresh)?;
                 self.prepare(&probe, plan.options.clone()).await?
@@ -113,6 +133,8 @@ impl Engine {
         // execute after a crash resumes this ID rather than creating another download.
         if task.variant.is_some() && !matches!(task.status, Status::Completed) {
             self.resume_media(task, cancel).await
+        } else if self.is_torrent(&task)? {
+            self.run_torrent(task, cancel).await
         } else {
             self.resume_native(task, cancel).await
         }

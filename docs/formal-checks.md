@@ -70,6 +70,11 @@ publication semantics, cross-process cancellation, parser bounds and credential
 scope. Neither model checking nor unit tests establish real-provider availability,
 remote-source authenticity, decoder correctness or cross-platform behavior.
 
+BitTorrent transfers (docs/torrent.md) are outside the SMT scope. Their
+integrity rests on librqbit's SHA-1 piece verification and info-hash identity,
+which are trusted here; the selected-byte budget uses the overflow-checked
+metainfo total. Offline loopback integration tests check the wiring.
+
 Existing regressions remain, as required by project rules. They check
 implementation wiring, not substitutes for the formal claims.
 

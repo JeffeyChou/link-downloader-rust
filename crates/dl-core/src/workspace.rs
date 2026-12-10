@@ -51,6 +51,7 @@ impl Engine {
                 include_str!("../../../docs/formal-checks.md"),
             ),
             ("docs/jobs.md", include_str!("../../../docs/jobs.md")),
+            ("docs/torrent.md", include_str!("../../../docs/torrent.md")),
             ("docs/sites.md", include_str!("../../../docs/sites.md")),
             (
                 "docs/native-site-results.json",

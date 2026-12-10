@@ -332,3 +332,34 @@ formatting, and 10 Python SDK/media tests passed against debug and release
 balanced interrupted by SIGINT at 23.8 MiB then `dl resume` to a 1920×1080
 video+audio MP4 (279.3 MiB, ffprobe-checked). PTY progress was checked with a
 pseudo-terminal capture, not a visual review. Windows `dl.cmd` changes are untested.
+
+
+## BitTorrent milestone (2026-12-09)
+
+Added native BitTorrent through the embedded librqbit 9.1.0 library
+(Apache-2.0; `rust-tls` feature, default features off). Transitive licences were
+audited with `cargo metadata`: all permissive except `option-ext` (MPL-2.0, via
+`directories`, used unmodified) and `r-efi` (MIT option available).
+
+- Sources: magnet (with `x.pe` peer hints), `.torrent` over HTTP(S) or
+  `application/x-bittorrent`, and local `.torrent` files (`file://`; the CLI
+  converts paths). Metainfo is saved privately; info hash, magnets and tracker
+  URLs never appear in public probes.
+- One task per torrent, with one durable segment whose `done` is verified bytes.
+  `options.files` / `--files` select files; the budget applies to the selected
+  total before transfer. Staging is task-owned; publication is hard-link without
+  overwrite; completed resume rechecks SHA-256 artifacts.
+- No inbound listener/UPnP/LSD/persistence; upload only during download; no
+  seeding after completion. `NO_PEERS` after 180 s without metadata or 600 s
+  without verified progress keeps pieces for resume.
+- CLI lists numbered torrent files before downloading and shows "verifying"
+  instead of a decaying speed at 100 %.
+
+Evidence: three offline loopback integration tests (selection, budget, exact
+bytes, staging cleanup, completed resume, OUTPUT_EXISTS, ARTIFACT_CHANGED,
+cancel with retained verified bytes then resume, `..` path refusal). Live
+release checks downloaded the legal Debian 13.8.0 amd64 netinst image (758 MiB)
+via its official `.torrent` URL (27 s) and a bare DHT magnet (26 s); both
+matched Debian's published SHA-256. Full Rust suite, strict Clippy, formatting,
+formal gate and 10 Python SDK/media tests (release, `DL_TEST_MEDIA=1`) passed.
+Not covered: seeding, inbound peers, v2-only torrents, Windows.
