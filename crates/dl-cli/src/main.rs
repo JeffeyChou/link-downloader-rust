@@ -1,4 +1,5 @@
 mod human;
+mod serve;
 use clap::{
     Args, CommandFactory, FromArgMatches, Parser, Subcommand, error::ErrorKind, parser::ValueSource,
 };
@@ -62,6 +63,11 @@ enum Command {
     Tasks,
     /// Check optional tools (yt-dlp, ffmpeg).
     Doctor,
+    /// Run the local bridge used by the Gopeed extension (loopback only).
+    Serve {
+        #[arg(long, default_value_t = serve::DEFAULT_PORT)]
+        port: u16,
+    },
     /// Manage scoped site cookies (Douyin, Xiaohongshu, WeChat Channels).
     Account {
         #[command(subcommand)]
@@ -462,6 +468,7 @@ async fn run(cli: Cli, home: PathBuf, cancel: CancellationToken) -> Result<Value
         Command::Doctor => {
             return Ok(dl_core::media::doctor(&dl_core::media::Tools::default(), &cancel).await);
         }
+        Command::Serve { port } => return serve::run(home, port, cancel).await,
         _ => {}
     }
     let engine = Engine::open(home)?;
@@ -516,6 +523,7 @@ async fn run(cli: Cli, home: PathBuf, cancel: CancellationToken) -> Result<Value
             }
         },
         Command::Tasks => Ok(json!(engine.tasks()?)),
+        Command::Serve { .. } => unreachable!("handled before opening the engine"),
         Command::Expand { id, entry } => Ok(json!(engine.expand(&id, &entry, cancel).await?)),
         Command::Api {
             command: Api::Call { operation, input },

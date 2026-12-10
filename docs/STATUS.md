@@ -61,15 +61,15 @@
   duration + audio/video tracks via ffprobe and verify idempotent resume.
 - Gopeed investigation: v2.0.0 HTTP fetcher has a 30s response-header timeout and
   15s body-read timeout. A complete-first materialization bridge is insufficient
-  for large media. Do not ship/advertise it as a working general extension. The
-  extension lifecycle/streaming decision still needs a correct implementation.
+  for large media. (Resolved 2026-12-09 by handing Gopeed the direct requests
+  instead; see the Gopeed section below.)
 
 ## Work order
 
 1. Media metadata/quality planning, optional standalone yt-dlp and ffmpeg, cancellation and native HTTP tracks.
 2. Shared JSON API, diagnostics, SDK/examples and reproducible external-agent workspaces.
 3. Image-preview selection TUI and bounded preview service.
-4. Gopeed extension using native selection and bridge protocol.
+4. Gopeed extension using native selection and bridge protocol (done 2026-12-09, docs/gopeed.md).
 5. Additional providers and platform qualification where authentication/testing permits.
 
 ## Rules
@@ -401,3 +401,35 @@ failed 29 times without the fix and passes with it; an in-process thread variant
 could not reproduce the race (POSIX locks are per process) and was not kept.
 After the fix: 0 failures in 480 stress processes and 0 in 15 consecutive Python
 suite runs.
+
+
+## Gopeed front end (2026-12-09)
+
+`dl serve` is a loopback-only bridge (axum, 127.0.0.1, Host check against DNS
+rebinding, bearer token stored 0600 as `serve-token`). The `gopeed/dl-bridge`
+extension calls it from Gopeed's `onResolve` for YouTube, Bilibili, Telegram,
+Douyin, Xiaohongshu/Rednote and WeChat Channels links. dl probes and selects a
+quality as usual and returns a Gopeed `Resource` of direct HTTP requests; Gopeed
+transfers them itself, so its fetcher timeouts no longer matter. Split
+video/audio comes back as two labelled files; each part's `onDone` reports its
+path and dl stream-copies the merge once all parts are present (confined to the
+plan's exact part names in one folder, symlinks refused, staged then hard-linked
+without overwrite).
+
+Only public headers are handed out; sources needing cookies/authorization fail
+with `COOKIE_SCOPE`. HLS/DASH-only media, playlists and torrents are not handed
+off (torrents go to Gopeed's own BitTorrent engine). Signed URLs expire, so a
+Gopeed task resumed hours later may need a fresh resolve. A custom Gopeed proxy
+also applies to extension requests and makes the loopback bridge unreachable.
+Merge results appear in the `dl serve` log, not in Gopeed.
+
+Evidence: unit tests for header export and merge-part confinement; integration
+tests for split/single/cookie/HLS/budget handoffs (fake extractor, loopback
+HTTP) and for the `dl serve` process (port 0, token mode, 401/403/400).
+Live, against the user's Gopeed 1.9.3 on macOS through its local API (extension
+installed in developer mode, tasks created the way its UI does with
+`tasks/batch`): Telegram @telegram/459 video (decoded), @durov/373 nine-item
+album (nine tasks), YouTube "Me at the zoo" as two tracks merged by dl into a
+19 s H.264/AAC mp4 with parts removed, plus the error shown in Gopeed for an
+unsupported link and for a stopped bridge. Gopeed's own UI flow (clicking) was
+not exercised; Windows/Linux Gopeed builds were not tested.

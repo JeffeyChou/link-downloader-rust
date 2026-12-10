@@ -44,6 +44,17 @@ brew install yt-dlp ffmpeg        # or: pipx install yt-dlp
 this checkout's `.venv/bin/yt-dlp` when neither is set. `DL_FFMPEG` overrides ffmpeg.
 If a video's size is unknown, re-run with `--allow-unknown`; the cap still applies.
 
+### Gopeed as a graphical front end
+
+```sh
+./dl serve        # keep running; paste the printed token into the extension
+```
+
+Install `gopeed/dl-bridge` in Gopeed (Extensions → install from folder). Video
+site and Telegram links pasted into Gopeed are then resolved by dl, downloaded by
+Gopeed, and split video/audio is merged by dl. See [docs/gopeed.md](docs/gopeed.md)
+for what is and is not supported.
+
 ### Scripts and external agents
 
 Every command, including the hidden composable ones (`probe`, `plan`, `execute`,
@@ -75,8 +86,9 @@ without imported cookies and at 1080p with anonymous browser guest cookies.
 These are sample-level checks, not full site parity; see the documented limits.
 [BitTorrent](docs/torrent.md) (magnet, `.torrent` URL or file) runs on the
 embedded librqbit library with file selection, budgets, verified-piece resume
-and no seeding after completion. DASH, additional providers and Gopeed remain
-unimplemented.
+and no seeding after completion. A [Gopeed extension](docs/gopeed.md) uses
+`dl serve` to resolve links that Gopeed then downloads. DASH and additional
+providers remain unimplemented.
 
 Transfer arithmetic and whole-file response guards have all-u64 Z3 checks, with
 explicit limits.

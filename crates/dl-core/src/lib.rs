@@ -4,6 +4,7 @@ pub mod api;
 pub mod batch;
 mod collection;
 pub mod events;
+pub mod handoff;
 mod hls;
 mod http;
 pub mod jobs;
@@ -585,8 +586,9 @@ pub fn capabilities() -> serde_json::Value {
      "native":["http","https","parallel_ranges","sqlite_checkpoints","source_validators","sha256","structured_errors","finite_unencrypted_hls","explicit_verified_source_refresh","durable_jobs","explicit_worker","event_journal","bittorrent"],
      "external_processes_required":[],
      "bittorrent":{"library":"librqbit 9.1.0","sources":["magnet","http_torrent_file","local_torrent_file"],"file_selection":"options.files","piece_verification":"sha1_by_librqbit","dht":true,"trackers":true,"inbound_listener":false,"seed_after_completion":false,"docs":"docs/torrent.md"},
+     "gopeed":{"bridge":"dl serve (127.0.0.1, bearer token)","extension":"gopeed/dl-bridge","resolve":"direct HTTP files with public headers","merge":"dl merges separate video/audio after Gopeed finishes both","verified":"Gopeed 1.9.3 macOS, 2026-12-09","docs":"docs/gopeed.md"},
      "optional":{"yt-dlp":"metadata, bounded collections and direct HTTP media tracks","ffmpeg":"stream-copy merge; no re-encoding"},
-     "not_yet_connected":["DASH, encrypted/byterange/live HLS","cloud drives","Telegram login/MTProto (private chats, documents, large media)","BitTorrent seeding/inbound peers","Gopeed extension"],
+     "not_yet_connected":["DASH, encrypted/byterange/live HLS","cloud drives","Telegram login/MTProto (private chats, documents, large media)","BitTorrent seeding/inbound peers","HLS/DASH, playlists and cookie-scoped sources via Gopeed"],
      "site_adapters":{
         "douyin":{"backend":"native","state":"experimental","media":["video","gallery","live_photo","music"],"anonymous_first":true,"download_verified":true,"verified_media":["video"],"verification_scope":"one work, anonymous mobile and anonymous-guest desktop formats"},
         "xiaohongshu":{"backend":"native","state":"experimental","media":["video","gallery","live_photo"],"full_share_parameters":true,"download_verified":true,"verified_media":["video","gallery"],"verification_scope":"one video, one image note, three of nine images in another note"},

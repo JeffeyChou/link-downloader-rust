@@ -252,3 +252,78 @@ async fn progress_does_not_claim_all_inputs_from_an_incomplete_child_set() {
     assert_eq!(engine.progress(id).unwrap().total_bytes, None);
     assert_eq!(audio.requests.load(Ordering::Relaxed), 0);
 }
+
+// Gopeed handoff: dl resolves, the front end transfers, dl merges afterwards.
+#[tokio::test]
+async fn handoff_exports_public_requests_and_plans_merges() {
+    let page = Fixture::new(Mode::Html, 20, false);
+    let video = Fixture::new(Mode::Ranges, 4096, false);
+    let audio = Fixture::new(Mode::Ranges, 1024, false);
+    let dir = TempDir::new().unwrap();
+    let split = json!({"title":"Split","http_headers":{"User-Agent":"ua","Referer":"https://site.example/"},"formats":[
+        {"format_id":"v","url":video.url,"protocol":"https","ext":"mp4","vcodec":"avc","acodec":"none","height":720,"filesize":4096},
+        {"format_id":"a","url":audio.url,"protocol":"https","ext":"m4a","vcodec":"none","acodec":"aac","filesize":1024}]});
+    let engine = Engine::open_with_tools(dir.path().join("state"), tool(&dir, split)).unwrap();
+    let handoff = engine
+        .handoff(page.source(), options(&dir), true, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(handoff.name, "Split");
+    assert!(handoff.merge.is_some());
+    let names: Vec<_> = handoff.files.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["Split.track0.mp4", "Split.track1.m4a"]);
+    assert_eq!(handoff.files[0].url, video.url);
+    assert_eq!(handoff.files[0].headers["Referer"], "https://site.example/");
+    // Nothing is transferred or queued by a handoff.
+    assert!(engine.tasks().unwrap().is_empty());
+    assert_eq!(video.requests.load(Ordering::Relaxed), 0);
+
+    let dir = TempDir::new().unwrap();
+    let cookie = json!({"title":"Private","http_headers":{"Cookie":"session=secret"},"formats":[
+        {"format_id":"18","url":video.url,"protocol":"https","ext":"mp4","vcodec":"avc","acodec":"aac","height":360,"filesize":4096}]});
+    let engine = Engine::open_with_tools(dir.path().join("state"), tool(&dir, cookie)).unwrap();
+    let error = engine
+        .handoff(page.source(), options(&dir), true, CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "COOKIE_SCOPE");
+    assert!(!serde_json::to_string(&error).unwrap().contains("secret"));
+
+    let dir = TempDir::new().unwrap();
+    let hls = json!({"title":"Stream","formats":[
+        {"format_id":"h","url":format!("{}/x.m3u8", video.url),"protocol":"m3u8_native","ext":"mp4","vcodec":"avc","acodec":"aac","height":360,"filesize":4096}]});
+    let engine = Engine::open_with_tools(dir.path().join("state"), tool(&dir, hls)).unwrap();
+    let error = engine
+        .handoff(page.source(), options(&dir), true, CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "UNSUPPORTED_TRANSPORT");
+}
+
+#[tokio::test]
+async fn handoff_direct_files_respect_the_budget() {
+    let bytes = Fixture::new(Mode::Ranges, 4096, false);
+    let dir = TempDir::new().unwrap();
+    let engine = Engine::open(dir.path().join("state")).unwrap();
+    let handoff = engine
+        .handoff(
+            bytes.source(),
+            options(&dir),
+            true,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(handoff.files.len(), 1);
+    assert_eq!(handoff.files[0].size, Some(4096));
+    assert!(handoff.merge.is_none());
+    let small = Options {
+        max_bytes: 100,
+        ..options(&dir)
+    };
+    let error = engine
+        .handoff(bytes.source(), small, true, CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "BUDGET_EXCEEDED");
+}

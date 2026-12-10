@@ -1,0 +1,94 @@
+{
+  "name": "dl-bridge",
+  "author": "downloader-rust",
+  "title": "dl bridge",
+  "description": "Resolve video-site, Telegram and gallery links with the local dl tool (dl serve); Gopeed downloads them, dl merges separate video/audio tracks.",
+  "version": "0.1.0",
+  "scripts": [
+    {
+      "event": "onResolve",
+      "match": {
+        "urls": [
+          "*://youtube.com/*",
+          "*://*.youtube.com/*",
+          "*://youtu.be/*",
+          "*://bilibili.com/*",
+          "*://*.bilibili.com/*",
+          "*://b23.tv/*",
+          "*://t.me/*",
+          "*://telegram.me/*",
+          "*://www.telegram.me/*",
+          "*://douyin.com/*",
+          "*://*.douyin.com/*",
+          "*://iesdouyin.com/*",
+          "*://*.iesdouyin.com/*",
+          "*://xiaohongshu.com/*",
+          "*://*.xiaohongshu.com/*",
+          "*://xhslink.com/*",
+          "*://*.xhslink.com/*",
+          "*://rednote.com/*",
+          "*://*.rednote.com/*",
+          "*://weixin.qq.com/*",
+          "*://channels.weixin.qq.com/*"
+        ]
+      },
+      "entry": "index.js"
+    },
+    {
+      "event": "onDone",
+      "match": {
+        "labels": [
+          "dl_merge"
+        ]
+      },
+      "entry": "index.js"
+    }
+  ],
+  "settings": [
+    {
+      "name": "endpoint",
+      "title": "dl serve address",
+      "description": "Printed by `dl serve`",
+      "type": "string",
+      "value": "http://127.0.0.1:9631"
+    },
+    {
+      "name": "token",
+      "title": "dl serve token",
+      "description": "Printed by `dl serve` (stored in DL_HOME/serve-token)",
+      "type": "string",
+      "required": true,
+      "value": ""
+    },
+    {
+      "name": "quality",
+      "title": "Video quality",
+      "type": "string",
+      "value": "balanced",
+      "options": [
+        {
+          "label": "Balanced (≤1080p)",
+          "value": "balanced"
+        },
+        {
+          "label": "Small (≤480p)",
+          "value": "small"
+        },
+        {
+          "label": "Original",
+          "value": "original"
+        },
+        {
+          "label": "Audio only",
+          "value": "audio"
+        }
+      ]
+    },
+    {
+      "name": "keep_tracks",
+      "title": "Keep separate video/audio files after merging",
+      "type": "boolean",
+      "value": false
+    }
+  ]
+}
