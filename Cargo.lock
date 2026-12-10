@@ -739,6 +739,7 @@ dependencies = [
  "clap",
  "dl-core",
  "serde_json",
+ "tempfile",
  "tokio",
  "tokio-util",
 ]

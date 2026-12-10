@@ -50,10 +50,25 @@ impl Store {
             options.mode(0o600);
         }
         options.open(&path).map_err(|e| Fault::io("state", e))?;
+        // Concurrent processes may open a brand-new state directory together.
+        // Switching to WAL needs an exclusive database lock and SQLite does not
+        // wait for it, so initialization is serialized by a blocking file lock.
+        // Once the database is WAL, later opens never switch modes again.
+        let init = options
+            .open(home.join("init.lock"))
+            .map_err(|e| Fault::io("state", e))?;
+        init.lock_exclusive().map_err(|e| Fault::io("state", e))?;
         let conn = Connection::open(&path).map_err(db_error)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(db_error)?;
-        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
+        let mode: String = conn
+            .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+            .map_err(db_error)?;
+        if !mode.eq_ignore_ascii_case("wal") {
+            conn.pragma_update(None, "journal_mode", "WAL")
+                .map_err(db_error)?;
+        }
+        conn.execute_batch("PRAGMA synchronous=FULL;
           CREATE TABLE IF NOT EXISTS probes(id TEXT PRIMARY KEY, body TEXT NOT NULL, source TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, body TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY, body TEXT NOT NULL);
@@ -62,6 +77,7 @@ impl Store {
           CREATE INDEX IF NOT EXISTS job_status ON jobs(status);
           CREATE TABLE IF NOT EXISTS job_requests(key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, job_id TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS segments(task_id TEXT, idx INTEGER, start INTEGER, end INTEGER, done INTEGER, PRIMARY KEY(task_id,idx));").map_err(db_error)?;
+        drop(init);
         Ok(Self {
             home: home.into(),
             conn: Arc::new(Mutex::new(conn)),

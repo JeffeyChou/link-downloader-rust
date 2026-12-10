@@ -384,3 +384,20 @@ parsing, `?single`, too-large media, error page, foreign CDN refusal) plus route
 tests. Live release checks against @telegram/@durov public posts are recorded in
 docs/sites.md (videos decoded fully with ffmpeg). Full Rust suite, Clippy and
 formatting passed.
+
+
+## Fix: concurrent first use of a fresh state directory (2026-12-09)
+
+While checking the Telegram milestone, `test_sigterm_is_graceful` failed once in
+four runs with `STATE_ERROR: database is locked`. The commit for that milestone
+had already been made when the failure was noticed; it is fixed here rather
+than accepted as a flaky pass. Cause: two processes initializing a brand-new
+state directory both tried to switch SQLite to WAL, which needs an exclusive
+lock and does not use the busy handler. A stress script reproduced 13 failures
+in 240 concurrent processes. `Store::open` now serializes initialization with a
+blocking `init.lock` file lock and never re-switches an existing WAL database.
+A multi-process regression test (`crates/dl-cli/tests/state.rs`, 300 processes)
+failed 29 times without the fix and passes with it; an in-process thread variant
+could not reproduce the race (POSIX locks are per process) and was not kept.
+After the fix: 0 failures in 480 stress processes and 0 in 15 consecutive Python
+suite runs.
