@@ -26,7 +26,7 @@ class SlowHandler(QuietHandler):
         try:
             while chunk := source.read(65536):
                 outputfile.write(chunk)
-                time.sleep(0.05)
+                time.sleep(0.15)
         except (BrokenPipeError, ConnectionResetError):
             pass
 
@@ -56,8 +56,11 @@ class SDKTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix", "POSIX signal qualification")
     def test_sdk_timeout_checkpoints_before_raising(self):
+        # Keep first-use SQLite initialization outside the timeout. The fixture
+        # takes over nine seconds, leaving room for startup on busy CI runners.
+        self.assertEqual(self.client.call("tasks"), [])
         with self.assertRaises(subprocess.TimeoutExpired):
-            self.client.download(self.slow_url(), output=str(self.directory / "out"), timeout=0.5)
+            self.client.download(self.slow_url(), output=str(self.directory / "out"), timeout=3)
         tasks = self.client.call("tasks")
         self.assertEqual(len(tasks), 1)
         self.assertEqual(tasks[0]["status"], "paused")
