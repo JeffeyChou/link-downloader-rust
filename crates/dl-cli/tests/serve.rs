@@ -39,7 +39,13 @@ fn serve_requires_loopback_host_and_token() {
         .unwrap();
     let mut stderr = BufReader::new(child.stderr.take().unwrap());
     let mut line = String::new();
-    stderr.read_line(&mut line).unwrap();
+    if stderr.read_line(&mut line).unwrap() == 0 || !line.contains("127.0.0.1:") {
+        // A crashed process can leave an empty line before the diagnostic.
+        // Keep credentials out of the test log, even on startup failures.
+        let _ = child.kill();
+        let status = child.wait().unwrap();
+        panic!("dl serve failed before reporting its loopback listener ({status})");
+    }
     let port: u16 = line
         .split("127.0.0.1:")
         .nth(1)

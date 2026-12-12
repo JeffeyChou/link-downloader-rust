@@ -178,7 +178,7 @@ impl Engine {
         // ffmpeg chooses its own file mode. Keep its output behind a private
         // directory until permissions and the content budget have been checked.
         let staging = partial.with_extension("stage");
-        let mut builder = fs::DirBuilder::new();
+        let builder = &mut fs::DirBuilder::new();
         #[cfg(unix)]
         builder.mode(0o700);
         if let Err(error) = builder.create(&staging).await {

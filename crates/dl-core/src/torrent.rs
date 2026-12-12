@@ -751,10 +751,9 @@ mod tests {
             Some(Input::Remote)
         );
         assert_eq!(recognize("https://example.org/a.iso"), None);
-        assert_eq!(
-            recognize("file:///tmp/a.torrent"),
-            Some(Input::Local("/tmp/a.torrent".into()))
-        );
+        let path = std::env::temp_dir().join("a.torrent");
+        let url = reqwest::Url::from_file_path(&path).unwrap();
+        assert_eq!(recognize(url.as_str()), Some(Input::Local(path)));
         assert_eq!(recognize("file:///etc/passwd"), None);
     }
     #[test]

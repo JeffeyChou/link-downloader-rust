@@ -119,7 +119,7 @@ fn engine(home: &Path) -> Engine {
         })
 }
 fn file_url(path: &Path) -> String {
-    format!("file://{}", path.display())
+    reqwest::Url::from_file_path(path).unwrap().into()
 }
 fn options(output: &Path) -> Options {
     Options {
