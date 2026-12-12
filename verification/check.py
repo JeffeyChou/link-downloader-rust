@@ -51,6 +51,12 @@ def main():
     max66='(_ bv18446744073709551615 66)'
     physical=f'(and (bvule {widened} {max66}) (bvule {widened} ((_ zero_extend 2) cap)) (or (not known) (bvule {widened} ((_ zero_extend 2) end))))'
     obligations={}
+    installer=(ROOT/'crates/dl-cli/src/installer.rs').read_text()
+    assert installer.count('dl_core::package_allowed(')==2
+    assert installer.index('dl_core::package_allowed(')<installer.index('Ok(tmp)')
+    assert installer.rindex('dl_core::package_allowed(')<installer.index('tmp.persist_noclobber(')
+    obligations['package_requires_digest_and_nonempty_bounded_size']=smt('package_allowed',
+        '(assert admitted) (assert (or (not verified) (= size (_ bv0 64)) (bvugt size (_ bv268435456 64))))')
     limits=(ROOT/'crates/dl-core/src/pan/concurrency.rs').read_text()
     assert 'crate::safety::upstream_admit(' in limits
     obligations['upstream_permit_never_exceeds_limit']=smt('upstream_admit',
@@ -87,11 +93,12 @@ def main():
     # apparently fitting write can overflow; without done==0 a 200 can append.
     weak='(and (bvule (bvadd (bvadd start done) chunk) cap) (or (not known) (bvule (bvadd (bvadd start done) chunk) end)))'
     negatives={
+        'removed_package_digest_check':smt('package_allowed','(assert admitted) (assert (not verified))','sat','(= size (_ bv1 64))'),
         'removed_overflow_checks':smt('chunk_allowed',f'(assert admitted)\n(assert (not {physical}))','sat',weak),
         'removed_retained_byte_check':smt('fresh_whole_allowed','(assert admitted)\n(assert (not (= done (_ bv0 64))))','sat','(and ok first known (= start (_ bv0 64)) (= end size))'),
     }
-    paths=['crates/dl-core/src/pan/concurrency.rs','crates/dl-core/src/store/quark_accounts.rs','crates/dl-core/src/pan/gopeed.rs','crates/dl-core/src/pan.rs','crates/dl-core/src/pan/pan123.rs','crates/dl-core/src/safety.rs','crates/dl-core/src/transfer.rs','verification/predicates.py','verification/check.py']
-    report={'status':'passed','solver':run(['z3','--version']),'smt_obligations':obligations,'mutation_counterexamples':negatives,'sha256':{p:hashlib.sha256((ROOT/p).read_bytes()).hexdigest() for p in paths},'scope':'Generated transfer arithmetic, whole-200, bounded range and cloud-save guards. Not a proof of the complete downloader, DB/filesystem/network, providers, or decoder correctness.'}
+    paths=['crates/dl-cli/src/installer.rs','crates/dl-core/src/pan/concurrency.rs','crates/dl-core/src/store/quark_accounts.rs','crates/dl-core/src/pan/gopeed.rs','crates/dl-core/src/pan.rs','crates/dl-core/src/pan/pan123.rs','crates/dl-core/src/safety.rs','crates/dl-core/src/transfer.rs','verification/predicates.py','verification/check.py']
+    report={'status':'passed','solver':run(['z3','--version']),'smt_obligations':obligations,'mutation_counterexamples':negatives,'sha256':{p:hashlib.sha256((ROOT/p).read_bytes()).hexdigest() for p in paths},'scope':'Generated transfer arithmetic, whole-200, bounded range, cloud-save and package integrity guards. Not a proof of the complete downloader, DB/filesystem/network, providers, or decoder correctness.'}
     (ROOT/'verification/last-report.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report,indent=2))
 

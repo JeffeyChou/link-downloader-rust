@@ -54,11 +54,11 @@ has `status:failed|blocked` and `error` with `code`, `stage`, `message`, redacte
 Exit codes: 0 success, 3 blocked, 1 failed, 130 cancelled. CLI syntax errors use 2.
 The everyday commands `dl URL`, `dl get`, `dl resume`, `dl tasks` and `dl doctor`
 print human text unless `--json` is given; scripts should always pass `--json` to
-them (or use `dl api call`). All other commands always print the JSON envelope. `job.run` reports a
+them (or use `dl api call`). Desktop installation also has human output. Use `--json` for machine-readable results. `job.run` reports a
 job snapshot: inspect its status/result, not just the process exit code.
 
 `NEEDS_EXTRACTOR` / `DEPENDENCY_MISSING`: inspect doctor, configure a trusted
-executable, or resolve a direct HTTP source externally. The tool never installs it.
+executable, or resolve a direct HTTP source externally. Desktop launchers provision dependencies. For explicit CLI installation use `dl gopeed dependencies --media-only`. Download and doctor operations never install software.
 `SIZE_UNKNOWN`: explicitly allow unknown size while keeping a finite runtime cap.
 `BUDGET_EXCEEDED`: choose another advertised variant or deliberately increase cap.
 `SOURCE_CHANGED`: do not append incompatible bytes; create a new probe/task.

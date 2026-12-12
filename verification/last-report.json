@@ -2,6 +2,7 @@
   "status": "passed",
   "solver": "Z3 version 5.4.1 - 64 bit",
   "smt_obligations": {
+    "package_requires_digest_and_nonempty_bounded_size": "unsat",
     "upstream_permit_never_exceeds_limit": "unsat",
     "bridge_slice_within_fetched_block": "unsat",
     "quark_bound_identity_cannot_be_reassigned": "unsat",
@@ -16,19 +17,21 @@
     "full_200_is_known_whole_first_segment": "unsat"
   },
   "mutation_counterexamples": {
+    "removed_package_digest_check": "sat",
     "removed_overflow_checks": "sat",
     "removed_retained_byte_check": "sat"
   },
   "sha256": {
+    "crates/dl-cli/src/installer.rs": "347b291f5fd4718412adf4aec1de5b2ce8b0c957893b05c978e3ca86068d1794",
     "crates/dl-core/src/pan/concurrency.rs": "2e776826e2c03f1052ac9df75c8725bb70cefe99ae6b66b02572c6e5758c05a1",
     "crates/dl-core/src/store/quark_accounts.rs": "a2a040600b729bf5f2d32b9f6c2d7f7a61db422f8bcd24c922bbcab5ba3ed53f",
     "crates/dl-core/src/pan/gopeed.rs": "9d192d12db637cb55af96e4f2a19a94206b8eaab2764efc9ac270d5f84aa94ef",
     "crates/dl-core/src/pan.rs": "161ddfdc76acbc70dc2b0f13c5620cb0eb326c7b722c1bdbf0d85bf3da49d65c",
     "crates/dl-core/src/pan/pan123.rs": "8cd287bea41a52cdc22a089942f0853d7c23b3b7dbf10bad6201cf17f47462df",
-    "crates/dl-core/src/safety.rs": "404a375a2cf6a8b56eb088ddc1431b08f580067fe1af6f2be294b6e1bd2ad3a4",
+    "crates/dl-core/src/safety.rs": "3bc1039794b8348548dc75553c08033281ea86578ecb6c2ef6a76aeda7b51786",
     "crates/dl-core/src/transfer.rs": "7394f903ebd74d721df011dd2e6b6f1bfd2e03dc790ec0fde1132d2dfc6bc76d",
-    "verification/predicates.py": "9d60a35fd5dcb8b9e54dd2bfcda82bf6d8d4ad05a1bbc29ef65a01f361626241",
-    "verification/check.py": "42739d08fe235b27e8337452783a38a8ad5df1348865f75ea433daf82460e5b6"
+    "verification/predicates.py": "8993b7bddc7f8fc2a1cf9fada1b43c8a21c2137d5744c5ed57039d5c446a5f44",
+    "verification/check.py": "37616bfe87b7d51a399c0c569d30be046ba9d7b5c33d9aee9218fffc611367ab"
   },
-  "scope": "Generated transfer arithmetic, whole-200, bounded range and cloud-save guards. Not a proof of the complete downloader, DB/filesystem/network, providers, or decoder correctness."
+  "scope": "Generated transfer arithmetic, whole-200, bounded range, cloud-save and package integrity guards. Not a proof of the complete downloader, DB/filesystem/network, providers, or decoder correctness."
 }

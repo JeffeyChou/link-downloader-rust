@@ -256,7 +256,7 @@ async fn transfers(State(b): State<Arc<Bridge>>) -> Json<Value> {
 }
 async fn health(State(b): State<Arc<Bridge>>) -> Json<Value> {
     Json(
-        json!({"ok":true,"service":"dl","bridge_protocol":2,"pairing":pairing_id(&b.token),"version":env!("CARGO_PKG_VERSION")}),
+        json!({"ok":true,"service":"dl","bridge_protocol":2,"bridge_version":crate::installer::version(),"pairing":pairing_id(&b.token),"version":env!("CARGO_PKG_VERSION")}),
     )
 }
 

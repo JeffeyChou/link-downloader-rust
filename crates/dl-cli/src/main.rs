@@ -4,7 +4,9 @@ mod bridge_video;
 mod desktop;
 mod gopeed_setup;
 mod human;
+mod installer;
 mod login;
+mod maintenance;
 mod serve;
 mod tui;
 mod workers;
@@ -300,14 +302,40 @@ enum GopeedControl {
         #[arg(long,default_value_t=serve::DEFAULT_PORT)]
         port: u16,
     },
+    /// Fetch verified missing media tools and Gopeed Desktop.
+    Dependencies {
+        #[arg(long)]
+        media_only: bool,
+    },
+    /// Check GitHub and fetch the newer native installer when available.
+    Update {
+        #[arg(long)]
+        check: bool,
+        #[arg(long)]
+        no_open: bool,
+    },
+    /// Remove this port's installed companion, pairing and login item. Keep user data.
+    Uninstall {
+        /// Stop the paired service after finishing all downloads.
+        #[arg(long)]
+        stop: bool,
+        #[arg(long,default_value_t=serve::DEFAULT_PORT)]
+        port: u16,
+    },
     /// Install a private copy, start it and ask Gopeed Desktop to load the paired extension.
     Install {
         /// Also start the service at desktop login.
         #[arg(long)]
         at_login: bool,
-        /// Ask once about login startup in a terminal (used by release launchers).
+        /// Install missing dependencies (unless --no-open) and prompt about startup.
         #[arg(long, conflicts_with_all = ["at_login", "json"])]
         interactive: bool,
+        /// Install missing Gopeed Desktop, yt-dlp and FFmpeg before pairing.
+        #[arg(long)]
+        with_deps: bool,
+        /// Stop the existing companion and remove the old managed login item.
+        #[arg(long)]
+        replace: bool,
         /// Prepare the installation without opening a desktop app.
         #[arg(long)]
         no_open: bool,
@@ -617,7 +645,7 @@ async fn main() {
                 Human::Download(url, options) => human::download(&home, url, options, cancel).await,
                 Human::Resume(id) => human::resume(&home, &id, cancel).await,
                 Human::Tasks => human::tasks(&home),
-                Human::Doctor => human::doctor(&cancel).await,
+                Human::Doctor => human::doctor(&home, &cancel).await,
             };
             if let Err(fault) = result {
                 human::report(&fault);
@@ -656,7 +684,7 @@ async fn run(cli: Cli, home: PathBuf, cancel: CancellationToken) -> Result<Value
             command: Api::Describe,
         } => return Ok(describe()),
         Command::Doctor => {
-            return Ok(dl_core::media::doctor(&dl_core::media::Tools::default(), &cancel).await);
+            return Ok(installer::doctor(&home, &cancel).await);
         }
         Command::Gopeed { command } => return gopeed_setup::run(home, command).await,
         Command::Serve { port } => return serve::run(home, port, cancel).await,

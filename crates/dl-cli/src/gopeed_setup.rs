@@ -1,4 +1,4 @@
-use crate::{GopeedControl, desktop, serve, workers};
+use crate::{GopeedControl, desktop, installer, maintenance, serve, workers};
 use dl_core::{Engine, model::Fault};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -62,11 +62,19 @@ fn paired_folder(home: &Path, endpoint: &str, token: &str) -> Result<PathBuf, Fa
     Ok(path)
 }
 pub async fn run(home: PathBuf, command: GopeedControl) -> Result<Value, Fault> {
+    if let GopeedControl::Update { check, no_open } = command {
+        return maintenance::update(&home, check, no_open).await;
+    }
     let engine = Engine::open(&home)?;
     let home = engine.data_dir();
+    if let GopeedControl::Dependencies { media_only } = command {
+        return installer::provision(home, media_only).await;
+    }
     let token = serve::token(home)?;
     let port = match command {
-        GopeedControl::Status { port }
+        GopeedControl::Update { .. } | GopeedControl::Dependencies { .. } => unreachable!(),
+        GopeedControl::Uninstall { port, .. }
+        | GopeedControl::Status { port }
         | GopeedControl::Setup { port, .. }
         | GopeedControl::Stop { port }
         | GopeedControl::Install { port, .. }
@@ -115,8 +123,47 @@ pub async fn run(home: PathBuf, command: GopeedControl) -> Result<Value, Fault> 
             "Another service or bridge version uses this port; stop it or choose another port",
         ))
     };
-    let running = ready().await?;
+    // Serialize operations that change one installation. Status and startup
+    // health probes remain available during long dependency downloads.
+    let _lock = if matches!(
+        command,
+        GopeedControl::Install { .. }
+            | GopeedControl::Uninstall { .. }
+            | GopeedControl::Setup { .. }
+    ) {
+        let file = std::fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(home.join(format!("gopeed-{port}.lock")))
+            .map_err(installer::io_error)?;
+        file.try_lock().map_err(|_| {
+            Fault::new(
+                "INSTALL_BUSY",
+                "gopeed",
+                "An installation is already in progress.",
+            )
+        })?;
+        Some(file)
+    } else {
+        None
+    };
+    let mut running = ready().await?;
+    let root = home.join(format!("gopeed-install-{port}"));
     if matches!(command, GopeedControl::Status { .. }) {
+        let running_version = if running {
+            client
+                .get(format!("{endpoint}/v1/health"))
+                .send()
+                .await
+                .map_err(|e| Fault::network("gopeed", e))?
+                .json::<Value>()
+                .await
+                .map_err(|e| Fault::network("gopeed", e))?["bridge_version"]
+                .clone()
+        } else {
+            Value::Null
+        };
         let transfers = if running {
             client
                 .get(format!("{endpoint}/v1/gopeed/transfers"))
@@ -131,11 +178,62 @@ pub async fn run(home: PathBuf, command: GopeedControl) -> Result<Value, Fault> 
             json!({"cloud":[]})
         };
         return Ok(
-            json!({"running":running,"transfers":transfers,"endpoint":endpoint,"quark":engine.quark_accounts()?,"last_result":engine.last_bridge_result()?}),
+            json!({"running_bridge_version":running_version,"bridge_version":installer::version(),"running":running,"transfers":transfers,"endpoint":endpoint,"quark":engine.quark_accounts()?,"last_result":engine.last_bridge_result()?}),
         );
     }
-    if matches!(command, GopeedControl::Stop { .. }) {
+    let mut dependencies = None;
+    if matches!(
+        command,
+        GopeedControl::Install {
+            with_deps: true,
+            ..
+        } | GopeedControl::Install {
+            interactive: true,
+            no_open: false,
+            ..
+        }
+    ) {
+        dependencies = Some(installer::provision(home, false).await?);
+    }
+    let uninstall = matches!(command, GopeedControl::Uninstall { .. });
+    let replace = matches!(command, GopeedControl::Install { replace: true, .. })
+        || (running
+            && matches!(
+                command,
+                GopeedControl::Install {
+                    interactive: true,
+                    ..
+                }
+            )
+            && desktop::ask_replace());
+    if running && matches!(command, GopeedControl::Uninstall { stop: false, .. }) {
+        return Err(Fault::new(
+            "BRIDGE_RUNNING",
+            "gopeed",
+            "Finish downloads, then retry with --stop.",
+        ));
+    }
+    if matches!(command, GopeedControl::Stop { .. }) || uninstall || replace {
         if running {
+            if uninstall || replace {
+                let active = client
+                    .get(format!("{endpoint}/v1/gopeed/transfers"))
+                    .bearer_auth(&token)
+                    .send()
+                    .await
+                    .and_then(|r| r.error_for_status())
+                    .map_err(|e| Fault::network("gopeed", e))?
+                    .json::<Value>()
+                    .await
+                    .map_err(|e| Fault::network("gopeed", e))?;
+                if !active["cloud"].as_array().is_some_and(Vec::is_empty) {
+                    return Err(Fault::new(
+                        "BRIDGE_BUSY",
+                        "gopeed",
+                        "Finish active cloud transfers before continuing.",
+                    ));
+                }
+            }
             client
                 .post(format!("{endpoint}/v1/gopeed/stop"))
                 .bearer_auth(&token)
@@ -144,13 +242,34 @@ pub async fn run(home: PathBuf, command: GopeedControl) -> Result<Value, Fault> 
                 .and_then(|r| r.error_for_status())
                 .map_err(|e| Fault::network("gopeed", e))?;
         }
-        return Ok(json!({"stop_requested":running}));
+        if !replace && !uninstall {
+            return Ok(json!({"stop_requested":running}));
+        }
+        for _ in 0..50 {
+            if !running {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            running = ready().await?;
+        }
+        if running {
+            return Err(Fault::new(
+                "BRIDGE_BUSY",
+                "gopeed",
+                "Waiting for the old companion to exit. Retry later.",
+            ));
+        }
+        desktop::login_item(home, port, None)?;
+        if uninstall {
+            return maintenance::cleanup(&root);
+        }
     }
-    let folder = paired_folder(home, &endpoint, &token)?;
+    std::fs::create_dir_all(&root).map_err(installer::io_error)?;
+    let folder = paired_folder(&root, &endpoint, &token)?;
     let install = matches!(command, GopeedControl::Install { .. });
     let mut exe = std::env::current_exe().map_err(|e| Fault::io("gopeed", e))?;
     if install {
-        exe = desktop::private_copy(home, &exe)?;
+        exe = desktop::private_copy(&root, &exe)?;
     }
     if !running {
         let mut cmd = Command::new(&exe);
@@ -207,6 +326,10 @@ pub async fn run(home: PathBuf, command: GopeedControl) -> Result<Value, Fault> 
         }
     }
     if let GopeedControl::Install { no_open, .. } = command {
+        if let Some(report) = dependencies {
+            result["dependencies"] = report;
+        }
+        result["bridge_version"] = json!(installer::version());
         result["companion"] = json!(exe);
         result["reused_running"] = json!(running);
         let requested = !no_open && desktop::open_extension(&folder);

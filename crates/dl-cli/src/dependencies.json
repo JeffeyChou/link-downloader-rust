@@ -1,0 +1,85 @@
+{
+  "macos-arm64": {
+    "yt-dlp": {
+      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp_macos",
+      "sha256": "4cc85940e10e5d7f8705d1461dba87fda6d9f703fc3ea3de978349c4492c1417"
+    },
+    "ffmpeg": {
+      "url": "https://github.com/Tyrrrz/FFmpegBin/releases/download/9.1/ffmpeg-osx-arm64.zip",
+      "sha256": "e22de2bf6a30b68fbb919f8764a6d3f6648d46be942417f07da9b70d9a7ecadc",
+      "executable_sha256": "780b5c6597318766c15d97a90219f4ac5f31e242f49c63a0d9b288ed7f4e211d"
+    },
+    "dmg": {
+      "url": "https://github.com/GopeedLab/gopeed/releases/download/v2.0.0/Gopeed-v2.0.0-macos-arm64.dmg",
+      "sha256": "f82fc70fbbe7c36079d4a43a5f0a2f17345e5f3a55a4a2a7c6ac5964551c2ffd"
+    }
+  },
+  "macos-x64": {
+    "yt-dlp": {
+      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp_macos",
+      "sha256": "4cc85940e10e5d7f8705d1461dba87fda6d9f703fc3ea3de978349c4492c1417"
+    },
+    "ffmpeg": {
+      "url": "https://github.com/Tyrrrz/FFmpegBin/releases/download/9.1/ffmpeg-osx-x64.zip",
+      "sha256": "6dc585a673aec570fc190d8dd024aa20f206ac0e043527078ce8ee1c7723948e",
+      "executable_sha256": "3582a90737b0dfe875392b44e27024783d6803a158001c0167947c8504ed3b70"
+    },
+    "dmg": {
+      "url": "https://github.com/GopeedLab/gopeed/releases/download/v2.0.0/Gopeed-v2.0.0-macos-amd64.dmg",
+      "sha256": "8a248934f3a432cc42a2c3c56eaf76950d5f3c287f37b32d2a5725722a3c6165"
+    }
+  },
+  "windows-x64": {
+    "yt-dlp": {
+      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp.exe",
+      "sha256": "ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5"
+    },
+    "ffmpeg": {
+      "url": "https://github.com/Tyrrrz/FFmpegBin/releases/download/9.1/ffmpeg-windows-x64.zip",
+      "sha256": "896ea92b579e5cd35e447c62b6f88300f81a53ce91da638177bf8c7fdef64523",
+      "executable_sha256": "2e417f0899f253e4325b37fb1095352eb6f1bb98da826be638f92d8f335c3034"
+    },
+    "exe": {
+      "url": "https://github.com/GopeedLab/gopeed/releases/download/v2.0.0/Gopeed-v2.0.0-windows-amd64.exe",
+      "sha256": "afd8283bf34c9532f5033a29b5838d80652dfdbd8a932b4111404c18e36b9307"
+    }
+  },
+  "linux-x64": {
+    "yt-dlp": {
+      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp_linux",
+      "sha256": "babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046"
+    },
+    "ffmpeg": {
+      "url": "https://github.com/Tyrrrz/FFmpegBin/releases/download/9.1/ffmpeg-linux-x64.zip",
+      "sha256": "baac9138100d0b53e08c288d84acd9dcf4df3619d61db9171ab73ac553510b25",
+      "executable_sha256": "e6acd082b9b7b43cc825d5cd3c3f7869af4bdd2d5af5a0b30ce24107c6e176cd"
+    },
+    "deb": {
+      "url": "https://github.com/GopeedLab/gopeed/releases/download/v2.0.0/Gopeed-v2.0.0-linux-amd64.deb",
+      "sha256": "7cead8afab4f9ce1ce17502f8336540c80e21e9ff2bc0cd4a40bf2b3a13d15d1"
+    },
+    "rpm": {
+      "url": "https://github.com/GopeedLab/gopeed/releases/download/v2.0.0/Gopeed-v2.0.0-linux-amd64.rpm",
+      "sha256": "15c9ef3dfeeae5ca4893a60298e453f2fb37b89c19b3ee1c51b9567ba6b57a13"
+    }
+  },
+  "linux-arm64": {
+    "yt-dlp": {
+      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp_linux_aarch64",
+      "sha256": "08f4e51c5b8ed97db1a9ee4b0a30d4865472223f8ebb8684dc343f726e2cac31"
+    },
+    "ffmpeg": {
+      "url": "https://github.com/Tyrrrz/FFmpegBin/releases/download/9.1/ffmpeg-linux-arm64.zip",
+      "sha256": "749fce02858ecc92744ca20d0a4fad70471a89207a5e9dd0dc9d544397b0668b",
+      "executable_sha256": "aeb9ae5643cd413a9b675520d995e68e93d1584df5acede6017874aeee0e5b6e"
+    },
+    "deb": {
+      "url": "https://github.com/GopeedLab/gopeed/releases/download/v2.0.0/Gopeed-v2.0.0-linux-arm64.deb",
+      "sha256": "f1e39994b79448235b6e1e125cdd21215fb45c0cd8a752921c5b2c9df8bf5840"
+    },
+    "rpm": {
+      "url": "https://github.com/GopeedLab/gopeed/releases/download/v2.0.0/Gopeed-v2.0.0-linux-arm64.rpm",
+      "sha256": "80498f2da493bd28e1499f569b55ac3c6f3ad36d5cedc913a5904a020e64721d"
+    }
+  }
+}

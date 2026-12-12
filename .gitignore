@@ -16,6 +16,9 @@ __pycache__/
 # Local sessions, browser profiles and Gopeed pairing data
 serve-token
 gopeed-extension-*/
+gopeed-install-*/
+*.p12
+*.pfx
 gopeed-cache/
 browser-login-*/
 gopeed.db*

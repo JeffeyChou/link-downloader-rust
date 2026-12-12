@@ -26,6 +26,8 @@ tokio-util.workspace = true
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 serde.workspace = true
 uuid.workspace = true
+zip = { version = "8.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+semver = "1"
 
 
 [target.'cfg(unix)'.dependencies]

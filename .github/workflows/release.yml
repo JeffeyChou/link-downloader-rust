@@ -21,6 +21,7 @@ jobs:
     outputs:
       tag: ${{ steps.source.outputs.tag }}
       sha: ${{ steps.source.outputs.sha }}
+      desktop: ${{ steps.source.outputs.desktop }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,6 +37,7 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           git checkout --detach "$sha"
           test "$TAG" = "dl-bridge-v$(jq -r .version gopeed/dl-bridge/manifest.json)"
+          if [[ -d scripts/desktop ]]; then echo "desktop=true" >> "$GITHUB_OUTPUT"; fi
           node --check gopeed/dl-bridge/index.js
           node --check gopeed/dl-bridge/discover.js
           python3 scripts/package-extension.py
@@ -80,9 +82,34 @@ jobs:
           python-version: '3.13'
       - run: cargo build --locked --release -p dl-cli
         working-directory: source
+      - name: Check pinned media tool installation on this platform
+        if: needs.source.outputs.desktop == 'true'
+        run: cargo test --locked --release -p dl-cli --bin dl real_media_install -- --ignored
+        working-directory: source
+      - name: Set up Linux package tools
+        if: runner.os == 'Linux' && needs.source.outputs.desktop == 'true'
+        run: sudo apt-get update && sudo apt-get install -y rpm desktop-file-utils
+      - name: Sign Windows executable when configured
+        if: runner.os == 'Windows' && github.event_name == 'push' && needs.source.outputs.desktop == 'true'
+        env:
+          WIN_PFX: ${{ secrets.WIN_PFX }}
+          WIN_PFX_PASSWORD: ${{ secrets.WIN_PFX_PASSWORD }}
+        run: ./packaging/scripts/desktop/sign-windows.ps1
+      - name: Sign macOS executable when configured
+        if: runner.os == 'macOS' && github.event_name == 'push' && needs.source.outputs.desktop == 'true'
+        env:
+          MAC_P12: ${{ secrets.MAC_P12 }}
+          MAC_P12_PASSWORD: ${{ secrets.MAC_P12_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash packaging/scripts/desktop/sign-mac.sh
       - name: Start, verify and stop the packaged companion
         timeout-minutes: 3
         run: python packaging/scripts/package-native.py source ${{ needs.source.outputs.tag }} ${{ matrix.target }}
+      - name: Build and test native installers
+        if: needs.source.outputs.desktop == 'true'
+        run: python packaging/scripts/desktop/package.py source ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.target }}
@@ -95,13 +122,36 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
           merge-multiple: true
           path: dist
-      - name: Verify checksums and add missing assets to the tagged release
+      - name: Check expected package set and compute digests
+        working-directory: dist
+        env:
+          DESKTOP: ${{ needs.source.outputs.desktop }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          sha256sum -c dl-bridge-*.zip.sha256
+          files=(*.zip *.tar.gz)
+          test "${#files[@]}" -eq 6
+          if [[ "$DESKTOP" == true ]]; then
+            files+=(*.exe *.dmg *.deb *.rpm)
+            test "${#files[@]}" -eq 13
+          fi
+          sha256sum "${files[@]}" > SHA256SUMS
+      - name: Attest packages with GitHub Actions OIDC
+        if: github.event_name == 'push'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: dist/*
+          create-storage-record: false
+      - name: Add missing assets to the tagged release
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
@@ -111,10 +161,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$SHA"
-          sha256sum -c dl-bridge-*.zip.sha256
-          files=(*.zip *.tar.gz)
-          test "${#files[@]}" -eq 6
-          sha256sum "${files[@]}" > SHA256SUMS
+          sha256sum -c SHA256SUMS
           if ! gh release view "$TAG" >/dev/null; then
             gh release create "$TAG" --verify-tag --draft --generate-notes --title "Gopeed $TAG"
           fi

@@ -362,7 +362,7 @@ pub async fn call(
         }
         "doctor" => {
             empty(object)?;
-            Ok(crate::media::doctor(&crate::media::Tools::default(), &cancel).await)
+            Ok(crate::media::doctor(&engine.tools, &cancel).await)
         }
         "resume" => {
             let id = id_from(&mut object)?;

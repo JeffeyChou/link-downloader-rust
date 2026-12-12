@@ -70,17 +70,28 @@ pub fn open_extension(folder: &Path) -> bool {
     #[cfg(target_os = "macos")]
     let mut launch = {
         let mut c = Command::new("/usr/bin/open");
-        c.args(["-b", "com.gopeed.gopeed"]);
+        if let Ok(home) = absolute_env("HOME")
+            && home.join("Applications/Gopeed.app").is_dir()
+            && !Path::new("/Applications/Gopeed.app").is_dir()
+        {
+            c.arg("-a").arg(home.join("Applications/Gopeed.app"));
+        } else {
+            c.args(["-b", "com.gopeed.gopeed"]);
+        }
         c
     };
     #[cfg(windows)]
     let mut launch = {
-        let Ok(root) = absolute_env("SystemRoot") else {
-            return false;
-        };
-        let mut c = Command::new(root.join(r"System32\rundll32.exe"));
-        c.arg("url.dll,FileProtocolHandler");
-        c
+        if let Some(path) = crate::installer::windows_gopeed() {
+            Command::new(path)
+        } else {
+            let Ok(root) = absolute_env("SystemRoot") else {
+                return false;
+            };
+            let mut c = Command::new(root.join(r"System32\rundll32.exe"));
+            c.arg("url.dll,FileProtocolHandler");
+            c
+        }
     };
     #[cfg(not(any(windows, target_os = "macos")))]
     let mut launch = Command::new("xdg-open");
@@ -108,11 +119,19 @@ pub fn open_extension(folder: &Path) -> bool {
     true
 }
 
+pub fn ask_replace() -> bool {
+    ask(
+        "服务正在运行。确认下载已结束，停止旧服务并重设自启？ / Finished downloading? Replace service and reset startup? [y/N] ",
+    )
+}
 pub fn ask_startup() -> bool {
+    ask("登录桌面时自动启动下载服务？ / Start at sign-in? [y/N] ")
+}
+fn ask(message: &str) -> bool {
     if !io::stdin().is_terminal() {
         return false;
     }
-    print!("登录桌面时自动启动下载服务？ / Start at sign-in? [y/N] ");
+    print!("{message}");
     let _ = io::stdout().flush();
     let mut line = String::new();
     io::stdin().read_line(&mut line).is_ok()
@@ -127,6 +146,9 @@ pub fn report(result: &Value) {
         "✓ 下载服务正在运行 / Companion running  {}",
         result["endpoint"].as_str().unwrap_or_default()
     );
+    if result.get("dependencies").is_some() {
+        println!("✓ 已检测到 Gopeed，媒体工具可用 / Gopeed detected, yt-dlp and FFmpeg ready");
+    }
     if result.get("login_item").is_some() {
         println!("✓ 已启用登录自启 / Starts at sign-in");
     }

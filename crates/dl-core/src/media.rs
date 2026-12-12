@@ -20,6 +20,50 @@ pub struct Tools {
     pub yt_dlp: PathBuf,
     pub ffmpeg: PathBuf,
 }
+/// A release can install tools for just this profile. Explicit overrides win.
+/// Never search a download directory (including the Windows working directory).
+pub fn managed_tool(home: &Path, name: &str) -> PathBuf {
+    let version = match name {
+        "yt-dlp" => "2026.12.06",
+        "ffmpeg" => "9.1",
+        _ => unreachable!("unknown managed tool"),
+    };
+    home.join("tools")
+        .join(format!("{name}-{version}"))
+        .join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
+}
+impl Tools {
+    pub fn for_home(home: &Path) -> Self {
+        fn resolve(home: &Path, key: &str, name: &str) -> PathBuf {
+            if let Some(path) = std::env::var_os(key) {
+                return path.into();
+            }
+            let private = managed_tool(home, name);
+            if private.is_file() {
+                return private;
+            }
+            let exe = private.file_name().unwrap();
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let mut dirs: Vec<_> = std::env::split_paths(&path)
+                .filter(|p| p.is_absolute())
+                .collect();
+            if cfg!(target_os = "macos") {
+                dirs.extend([
+                    PathBuf::from("/opt/homebrew/bin"),
+                    PathBuf::from("/usr/local/bin"),
+                ]);
+            }
+            dirs.into_iter()
+                .map(|p| p.join(exe))
+                .find(|p| p.is_file())
+                .unwrap_or(private)
+        }
+        Self {
+            yt_dlp: resolve(home, "DL_YTDLP", "yt-dlp"),
+            ffmpeg: resolve(home, "DL_FFMPEG", "ffmpeg"),
+        }
+    }
+}
 impl Default for Tools {
     fn default() -> Self {
         Self {
@@ -612,7 +656,8 @@ pub async fn doctor(tools: &Tools, cancel: &CancellationToken) -> serde_json::Va
             &[flag.into()],
             b"",
             cancel,
-            Duration::from_secs(5),
+            // First launch of a standalone yt-dlp includes unpacking and OS checks.
+            Duration::from_secs(30),
         )
         .await
         {

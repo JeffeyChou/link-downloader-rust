@@ -110,6 +110,19 @@ def check_pairing(exe, source, launcher):
                     setting["value"] = defaults[setting["name"]]
             if json.loads((paired / "manifest.json").read_bytes()) != manifest:
                 raise RuntimeError("Paired manifest differs from the tagged extension")
+            if (source / "scripts/desktop").is_dir():
+                control("uninstall", expected_error="BRIDGE_RUNNING")
+                upgraded = control("install", extra=["--replace", "--no-open", "--at-login"])
+                if upgraded.get("reused_running") or upgraded.get("startup_error"):
+                    raise RuntimeError("Could not replace the companion")
+                sentinel = home / "keep.part"
+                sentinel.write_bytes(b"partial")
+                removed = control("uninstall", extra=["--stop"])
+                if removed["retained"] or companion.exists() or paired.exists() or item.exists():
+                    raise RuntimeError("Managed installation was not removed")
+                if sentinel.read_bytes() != b"partial" or not (home / "state.sqlite3").exists():
+                    raise RuntimeError("Uninstall modified user data")
+                control("uninstall")
         finally:
             control("stop")
             for _ in range(50):
@@ -151,6 +164,13 @@ If upgrading, finish downloads and stop the old service first.
 升级前先等下载结束并停止旧服务。
 
 Manual setup / 手动安装
+"""
+    if (source / "scripts/desktop").is_dir():
+        quick = quick.replace("Gopeed Desktop 2.0", """The launcher installs missing Gopeed, yt-dlp and FFmpeg.
+启动器自动安装缺少的 Gopeed、yt-dlp 和 FFmpeg。""")
+        quick += f"""{command} gopeed update --check
+{command} gopeed update
+{command} gopeed uninstall --stop
 """
     guide = f"""Gopeed dl-bridge {version} ({target}) | GPL-3.0-only
 {quick}Open a terminal in this folder. 在解压后的目录中打开终端。

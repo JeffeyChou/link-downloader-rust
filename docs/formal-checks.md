@@ -32,7 +32,7 @@ python3 verification/check.py
 
 Z3 checks every possible unsigned 64-bit parameter and Boolean flag, not a list
 of example sizes. Arithmetic specifications use widened 66-bit sums, so modular
-wraparound cannot masquerade as a valid small write. Twelve obligations establish:
+wraparound cannot masquerade as a valid small write. Thirteen obligations establish:
 
 1. An admitted chunk does not overflow, exceed the content cap, or cross a known
    segment end.
@@ -54,6 +54,7 @@ wraparound cannot masquerade as a valid small write. Twelve obligations establis
 10. Incompatible Quark identities cannot reuse a profile generation.
 11. The requested bridge byte slice fits inside the fetched block.
 12. Admitting another upstream read keeps the count within the configured limit and the absolute ceiling of 16.
+13. A package passed to extraction or publication must have a matching digest and a length in 1..=268435456 bytes. The checker treats the digest comparison as an input. It trusts SHA-256, the reviewed pins, the TLS and GitHub release metadata for updates, and the user's private installation directory. It cannot certify upstream software or OS installer behavior.
 
 MEGA CTR starts at the already-checked absolute byte position. The transform
 operates on a mutable slice of the same length. Finalization repeats the MAC
@@ -69,7 +70,7 @@ whole response. The runner also checks those call sites structurally; that is a
 maintenance guard, **not** a whole-program proof of the caller. Validator,
 Content-Range, response-length and final-size checks remain in place.
 
-Two mutation controls remove overflow protection and the retained-byte condition.
+Three mutation controls remove overflow protection, the retained-byte condition and the package digest check.
 The solver must find a counterexample for each. This demonstrates that these
 obligations distinguish unsafe predicates instead of passing vacuously.
 

@@ -23,6 +23,7 @@ mod process;
 pub mod progress;
 mod refresh;
 mod safety;
+pub use safety::package_allowed;
 pub mod sites;
 mod store;
 mod torrent;
@@ -51,7 +52,7 @@ pub struct Engine {
 }
 impl Engine {
     pub fn open(home: impl AsRef<Path>) -> Result<Self, Fault> {
-        Self::open_with_tools(home, media::Tools::default())
+        Self::open_with_tools(home.as_ref(), media::Tools::for_home(home.as_ref()))
     }
     pub fn open_with_tools(home: impl AsRef<Path>, tools: media::Tools) -> Result<Self, Fault> {
         Ok(Self {

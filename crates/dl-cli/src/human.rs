@@ -197,8 +197,8 @@ pub fn tasks(home: &Path) -> Result<(), Fault> {
     Ok(())
 }
 
-pub async fn doctor(cancel: &CancellationToken) -> Result<(), Fault> {
-    let report = dl_core::media::doctor(&dl_core::media::Tools::default(), cancel).await;
+pub async fn doctor(home: &std::path::Path, cancel: &CancellationToken) -> Result<(), Fault> {
+    let report = crate::installer::doctor(home, cancel).await;
     let mut missing = false;
     for (name, purpose) in [
         (
@@ -220,12 +220,22 @@ pub async fn doctor(cancel: &CancellationToken) -> Result<(), Fault> {
             println!("missing  {name} ({purpose})");
         }
     }
+    println!(
+        "{:8} Gopeed Desktop",
+        if report["gopeed_detected"] == true {
+            "detected"
+        } else {
+            "unknown"
+        }
+    );
     println!("ok       direct HTTP(S) and HLS downloads (built in)");
     if missing {
         println!();
         println!("Install the missing tools, e.g. `brew install yt-dlp ffmpeg` (macOS)");
         println!("or `pipx install yt-dlp`, or point DL_YTDLP / DL_FFMPEG at the executables.");
-        println!("dl never installs anything by itself.");
+        println!(
+            "Or run `dl gopeed dependencies --media-only` to install missing tools in this profile."
+        );
     }
     Ok(())
 }

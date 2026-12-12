@@ -4,27 +4,37 @@
 
 ## 首次使用
 
-先安装 Gopeed 桌面版 2.0。从 [Releases](https://github.com/JeffeyChou/link-downloader-rust/releases/latest) 下载匹配系统和架构的 **0.4.3 平台包**，完整解压后按下表操作。Rust 程序已经内置扩展。
+从 [Releases](https://github.com/JeffeyChou/link-downloader-rust/releases/latest) 选择 0.5.0 安装包。安装器会检测已有 Gopeed、yt-dlp、FFmpeg，下载缺失项并核对内置 SHA-256。需要访问 GitHub Releases。浏览器和 gallery-dl 仍按需自行安装。
 
-| 平台 | 操作 | 选择登录自启时创建的项目 |
-| --- | --- | --- |
-| Windows x64 | 双击 `Install.cmd` | 当前用户「启动」目录中的快捷方式，需要 Windows PowerShell 和 WScript.Shell |
-| macOS Apple Silicon / Intel | 双击 `Install.command` | 用户 LaunchAgent |
-| Linux x64 / ARM64 | 在解压目录运行 `./install.sh` | XDG 桌面自启文件，需要桌面环境支持 |
+| 平台 | 安装方式 | 便携版入口 | 登录自启 |
+| --- | --- | --- | --- |
+| Windows x64 | 双击 EXE，最后保留配对选项 | `Install.cmd` | 用户启动目录下的快捷方式 |
+| macOS Apple Silicon / Intel | 打开 DMG，将 Link Downloader 拖入应用程序，打开并选择安装或升级 | `Install.command` | 用户 LaunchAgent |
+| Linux x64 / ARM64 | 安装 DEB 或 RPM，从应用菜单启动 Link Downloader | `./install.sh` | XDG 桌面启动项 |
 
-输入 `y` 并回车启用登录自启。直接回车跳过，不改已有启动项。安装脚本将后台程序按内容保存在 `DL_HOME/bin` 下，启动或复用本机服务，生成私有配对目录，然后通过 [Gopeed 的扩展安装协议](https://gopeed.com/docs/scheme) 请求加载该目录。系统若提示打开 Gopeed，请确认。看到 **dl bridge** 已启用后即可粘贴链接。只需在首次安装时完成配对。
+Windows 通过 Gopeed 官方安装器安装到当前用户，macOS 在缺失时复制到 `~/Applications`。Linux 用 `sudo` 调用 APT 或 DNF 安装官方 Gopeed 包，可能要求输入系统密码。请用普通用户运行本程序。媒体工具保存在当前 `DL_HOME/tools`，不会改全局 PATH。已配置的 `DL_YTDLP` 和 `DL_FFMPEG` 优先，若无效请修正或取消。网络受限时可手动安装依赖，使用下方不联网补齐依赖的配对命令。
 
-- **Gopeed 没有反应**。确认桌面版已安装，Linux 上检查 `xdg-open` 和 `gopeed:` 协议关联。系统接受启动请求后没有安装回执，请以 Gopeed 扩展列表为准。可以在「扩展 → 从文件夹安装」选择安装窗口显示的目录。入口隐藏时连续点击安装按钮五次。
-- **提示自启失败**。本次会话可继续使用。若之前已注册旧路径，先取消旧自启再重新安装。关闭服务不会取消下次登录自启，取消自启也不会中断下载。
-- **从旧版升级**。等下载结束，运行 `./dl gopeed disable-autostart` 和 `./dl gopeed stop`。记下设置并在 Gopeed 移除旧扩展，再启动新包的安装脚本。Gopeed 2.0 可能保留先前的扩展目录或令牌。重复安装会复用已运行的兼容服务，不会强制重启。
-- **隐私**。安装链接只携带本机目录和本地加载标志。不要分享或删除正被 Gopeed 使用的配对目录，里面有控制令牌。卸载时先停用自启、停止服务，再在 Gopeed 移除扩展。旧版程序副本可从 `DL_HOME/bin` 单独清理，保留其他状态文件以免丢失下载断点和账号。
+勾选自启或在终端输入 `y`，可让后台服务在每次登录桌面时启动。安装器把服务和配对目录放在 `DL_HOME/gopeed-install-端口号`，然后通过 [Gopeed 安装协议](https://gopeed.com/docs/scheme) 请求加载。系统没有安装回执，请以 Gopeed 扩展页出现 **dl bridge** 为准。若未出现，从安装器显示的配对文件夹安装。入口隐藏时连续点击安装按钮五次。请勿分享含令牌的配对文件夹。
+
+### 更新和卸载
+
+先等所有下载和合并完成，保存扩展设置，在 Gopeed 中移除旧扩展，避免沿用旧配对目录。macOS 应用的「管理」可以获取更新或卸载。Windows 从开始菜单获取更新，通过系统「已安装的应用」卸载。Linux 用下列命令管理个人服务，再用包管理器移除 `link-downloader-rust`。系统包管理器不会主动清理各用户的私有目录。
+
+`update` 只在存在新版时下载对应的安装器，校验 GitHub 提供的摘要后请求打开，仍需完成系统安装。升级时同意替换旧服务，重新选择自启。若旧服务已停止但仍保留旧自启，先运行 `disable-autostart` 或使用 `install --replace`。只在确认下载结束后使用 `--replace` 或 `uninstall --stop`。程序会拒绝替换检测到活跃网盘读取的服务，无法检测全部 Gopeed 任务。卸载保留账号、断点、下载数据、媒体工具、Gopeed 和手动修改的文件。0.4.x 旧副本和配对目录保留，确认不再使用后可自行清理。
 
 ### 命令行与手动配对
 
-Windows 用 PowerShell 将 `./dl` 换成 `.\dl.exe`。源码用户先执行 `./scripts/build-dl.sh`。以下命令按需选择。
+Linux 系统包用 `dl-bridge`，macOS 应用内的命令在 `/Applications/Link Downloader.app/Contents/Helpers/dl`。Windows 便携版用 PowerShell 将 `./dl` 换成 `.\dl.exe`。源码用户先执行 `./scripts/build-dl.sh`。以下命令按需选择。
 
 ```sh
-./dl gopeed install                 # 一次安装并请求 Gopeed 加载
+./dl doctor
+./dl gopeed install --with-deps     # 补齐依赖并配对
+./dl gopeed dependencies --media-only  # 只补齐媒体工具
+./dl gopeed update --check           # 只检查
+./dl gopeed update --no-open         # 下载、校验，不打开
+./dl gopeed update                   # 下载、校验并请求打开安装器
+./dl gopeed uninstall --stop         # 下载结束后停止并移除本端口服务和配对
+./dl gopeed install                 # 跳过依赖安装，仅配对
 ./dl gopeed install --at-login      # 同时启用自启
 ./dl gopeed install --no-open --json  # 准备私有目录，不打开 Gopeed
 ./dl gopeed setup                   # 只启动服务并输出配对目录
@@ -46,7 +56,7 @@ Windows 用 PowerShell 将 `./dl` 换成 `.\dl.exe`。源码用户先执行 `./s
 在本机交互终端运行并保持服务开启。如果默认端口已被原来的后台服务占用，等下载结束后先执行 `./dl gopeed stop`。服务仅在交互终端显示配对令牌，切勿把截图、令牌或含令牌的设置发给他人。
 
 - Git 安装跟随仓库默认分支。在 Gopeed 扩展页输入 `https://github.com/JeffeyChou/link-downloader-rust#gopeed/dl-bridge`，保留井号及其后的子目录。
-- 固定版本可下载 `dl-bridge-0.4.3.zip` 和同名 `.sha256`，在下载目录执行 `shasum -a 256 -c dl-bridge-0.4.3.zip.sha256`，解压到独立目录，再从包含 `manifest.json` 的文件夹安装。
+- 固定版本可下载 `dl-bridge-0.5.0.zip` 和同名 `.sha256`，在下载目录执行 `shasum -a 256 -c dl-bridge-0.5.0.zip.sha256`，解压到独立目录，再从包含 `manifest.json` 的文件夹安装。
 
 在扩展设置中填写终端打印的 `dl serve address` 和 `dl serve token`。另开终端执行 `./dl gopeed status` 检查服务。提示令牌错误时先核对是否使用了相同的 `DL_HOME`。若换回自动配对，停止前台服务，再执行 `./dl gopeed setup`，按上节步骤替换旧扩展。
 
