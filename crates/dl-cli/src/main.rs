@@ -1,6 +1,7 @@
 mod bridge_cloud;
 mod bridge_login;
 mod bridge_video;
+mod desktop;
 mod gopeed_setup;
 mod human;
 mod login;
@@ -299,17 +300,29 @@ enum GopeedControl {
         #[arg(long,default_value_t=serve::DEFAULT_PORT)]
         port: u16,
     },
+    /// Install a private copy, start it and ask Gopeed Desktop to load the paired extension.
+    Install {
+        /// Also start the service at desktop login.
+        #[arg(long)]
+        at_login: bool,
+        /// Ask once about login startup in a terminal (used by release launchers).
+        #[arg(long, conflicts_with_all = ["at_login", "json"])]
+        interactive: bool,
+        /// Prepare the installation without opening a desktop app.
+        #[arg(long)]
+        no_open: bool,
+        #[arg(long,default_value_t=serve::DEFAULT_PORT)]
+        port: u16,
+    },
     /// Start the companion and generate a private extension folder with pairing configured.
     Setup {
-        /// Start the helper on macOS desktop login.
-        #[cfg(target_os = "macos")]
+        /// Start the helper at desktop login.
         #[arg(long)]
         at_login: bool,
         #[arg(long,default_value_t=serve::DEFAULT_PORT)]
         port: u16,
     },
-    /// Remove the macOS login item for this profile.
-    #[cfg(target_os = "macos")]
+    /// Remove the login item for this profile.
     DisableAutostart {
         #[arg(long,default_value_t=serve::DEFAULT_PORT)]
         port: u16,
@@ -577,6 +590,26 @@ async fn main() {
         std::process::exit(2);
     }
     let home = cli.data.clone().unwrap_or_else(default_home);
+    if !cli.json
+        && matches!(
+            cli.command,
+            Some(Command::Gopeed {
+                command: GopeedControl::Install { .. }
+            })
+        )
+    {
+        match run(cli, home, cancel).await {
+            Ok(result) => desktop::report(&result),
+            Err(fault) => {
+                eprintln!(
+                    "安装失败 / Installation failed [{}] {}",
+                    fault.code, fault.message
+                );
+                std::process::exit(exit_code(&fault));
+            }
+        }
+        return;
+    }
     let cli = match human_command(cli) {
         Err(cli) => cli,
         Ok(human) => {

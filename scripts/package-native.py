@@ -1,4 +1,5 @@
 """Smoke test the tagged native CLI and package it with its license."""
+import hashlib
 import json
 import os
 import platform
@@ -12,21 +13,26 @@ import zipfile
 from pathlib import Path
 
 
-def check_pairing(exe, source):
+def check_pairing(exe, source, launcher):
     # Exercise the shipped binary without touching any real profile or downloads.
     with tempfile.TemporaryDirectory() as temp:
-        home = Path(temp)
+        root = Path(temp)
+        home = root / "profile 1"
+        env = dict(os.environ, HOME=temp, XDG_CONFIG_HOME=temp, APPDATA=temp,
+                   DL_HOME=str(home))
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
 
-        def control(action, profile=home, expected_error=None):
+        def control(action, profile=home, expected_error=None, extra=()):
             print(f"Checking gopeed {action}", flush=True)
             # A detached Windows process may inherit an open pipe handle.
             # Wait only for the command, never for EOF from its descendants.
             with tempfile.TemporaryFile() as output:
                 result = subprocess.run(
-                    [exe, "--data", profile, "gopeed", action, "--port", str(port)],
+                    [exe, "--json", "--data", profile, "gopeed", action,
+                     "--port", str(port), *extra],
+                    env=env,
                     timeout=30,
                     stdin=subprocess.DEVNULL,
                     stdout=output,
@@ -34,7 +40,10 @@ def check_pairing(exe, source):
                     check=False,
                 )
                 output.seek(0)
-                response = json.load(output)
+                raw = output.read()
+                if (home / "serve-token").read_bytes().strip() in raw:
+                    raise RuntimeError("Command leaked private pairing data")
+                response = json.loads(raw)
             if expected_error:
                 if not result.returncode or response["error"]["code"] != expected_error:
                     raise RuntimeError(f"Expected {expected_error} for another profile")
@@ -46,8 +55,40 @@ def check_pairing(exe, source):
                 )
             return response["data"]
 
+        if launcher:
+            # Exercise the actual launcher without involving the runner's desktop.
+            args = [launcher, "--no-open", "--port", str(port)]
+            if os.name == "nt":
+                args = ["cmd.exe", "/d", "/c", *args]
+            subprocess.run(args, check=True, cwd=root, env=env, timeout=30,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         setup = control("setup")
         try:
+            if launcher:
+                installed = control("install", extra=["--no-open", "--at-login"])
+                if installed.get("startup_error"):
+                    raise RuntimeError("Could not register startup in a temporary profile")
+                item = Path(installed["login_item"])
+                companion = Path(installed["companion"])
+                if not item.is_relative_to(root) or not item.is_file():
+                    raise RuntimeError("Missing private login item")
+                if not companion.is_relative_to(home) or not companion.is_file():
+                    raise RuntimeError("Missing installed companion")
+                if hashlib.sha256(companion.read_bytes()).digest() != hashlib.sha256(exe.read_bytes()).digest():
+                    raise RuntimeError("Installed companion differs from source")
+                if installed["open_requested"] or not installed["reused_running"]:
+                    raise RuntimeError("Unexpected desktop request or service restart")
+                repeated = control("install", extra=["--no-open", "--at-login"])
+                if repeated.get("login_item") != str(item):
+                    raise RuntimeError("Login item could not be reused")
+                if sys.platform == "darwin":
+                    subprocess.run(["plutil", "-lint", item], check=True)
+                if sys.platform == "linux" and "Exec=" not in item.read_text():
+                    raise RuntimeError("Missing XDG startup command")
+                control("disable-autostart")
+                if item.exists():
+                    raise RuntimeError("Login item was not removed")
+                control("disable-autostart")
             if not control("status")["running"]:
                 raise RuntimeError("Companion did not start")
             if control("setup")["extension_folder"] != setup["extension_folder"]:
@@ -89,10 +130,27 @@ def main():
         raise ValueError("Runner does not match the requested native target")
     name = f"dl-bridge-{version}-{target}"
     exe = source / "target/release" / ("dl.exe" if os.name == "nt" else "dl")
-    check_pairing(exe, source)
     command = r".\dl.exe" if os.name == "nt" else "./dl"
+    launcher = None
+    quick = ""
+    # Older release tags have no launcher or install subcommand.
+    launchers = source / "scripts/launchers"
+    if launchers.is_dir():
+        name_in_archive = {"darwin": "Install.command", "win32": "Install.cmd",
+                           "linux": "install.sh"}[sys.platform]
+        first_step = "./install.sh" if system == "linux" else f"Double-click / 双击 {name_in_archive}"
+        quick = f"""Gopeed Desktop 2.0
+{first_step}
+Type y for startup at sign-in. 输入 y 可启用登录自启。
+Check for dl bridge in Gopeed, then paste a link.
+在 Gopeed 中看到 dl bridge 后即可粘贴链接。
+If upgrading, finish downloads and stop the old service first.
+升级前先等下载结束并停止旧服务。
+
+Manual setup / 手动安装
+"""
     guide = f"""Gopeed dl-bridge {version} ({target}) | GPL-3.0-only
-Open a terminal in this folder. 在解压后的目录中打开终端。
+{quick}Open a terminal in this folder. 在解压后的目录中打开终端。
 
 {command} doctor
 {command} gopeed setup
@@ -115,6 +173,16 @@ Guide / 使用指南   https://github.com/JeffeyChou/link-downloader-rust
         readme = Path(temp) / "START.txt"
         readme.write_text(guide, encoding="utf-8")
         files = (exe, source / "LICENSE", readme)
+        if launchers.is_dir():
+            launcher = Path(temp) / name_in_archive
+            original = launchers / ("Install.cmd" if os.name == "nt" else "install.sh")
+            with launcher.open("w", encoding="utf-8", newline="\r\n" if os.name == "nt" else "\n") as f:
+                f.write(original.read_text(encoding="utf-8"))
+            launcher.chmod(0o755)
+            (launcher.parent / exe.name).write_bytes(exe.read_bytes())
+            (launcher.parent / exe.name).chmod(0o755)
+            files += (launcher,)
+        check_pairing(exe, source, launcher)
         if os.name == "nt":
             with zipfile.ZipFile(output / f"{name}.zip", "x", zipfile.ZIP_DEFLATED) as archive:
                 for f in files:

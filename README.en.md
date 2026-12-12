@@ -6,23 +6,24 @@ Paste a video, gallery or cloud link into Gopeed and choose the files to downloa
 
 ## Start with Gopeed
 
-Install Gopeed Desktop 2.0 and download the **0.4.1 package** for your computer. Each executable embeds the matching extension. You can skip the Rust toolchain and the separate extension ZIP.
+Install Gopeed Desktop 2.0 and download the **0.4.2 package** for your computer. Each executable embeds the matching extension. You can skip the Rust toolchain and the separate extension ZIP.
 
-| Platform | Download | Run in the extracted binary directory |
+| Platform | Download | After extraction |
 | --- | --- | --- |
-| Windows x64 | [dl-bridge-0.4.1-windows-x64.zip](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.1/dl-bridge-0.4.1-windows-x64.zip) | `.\dl.exe gopeed setup` |
-| Linux x64 | [dl-bridge-0.4.1-linux-x64.tar.gz](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.1/dl-bridge-0.4.1-linux-x64.tar.gz) | `./dl gopeed setup` |
-| Linux ARM64 | [dl-bridge-0.4.1-linux-arm64.tar.gz](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.1/dl-bridge-0.4.1-linux-arm64.tar.gz) | `./dl gopeed setup` |
-| macOS Apple Silicon | [dl-bridge-0.4.1-macos-arm64.tar.gz](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.1/dl-bridge-0.4.1-macos-arm64.tar.gz) | `./dl gopeed setup` |
-| macOS Intel | [dl-bridge-0.4.1-macos-x64.tar.gz](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.1/dl-bridge-0.4.1-macos-x64.tar.gz) | `./dl gopeed setup` |
+| Windows x64 | [dl-bridge-0.4.2-windows-x64.zip](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.2/dl-bridge-0.4.2-windows-x64.zip) | Double-click `Install.cmd` |
+| Linux x64 | [dl-bridge-0.4.2-linux-x64.tar.gz](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.2/dl-bridge-0.4.2-linux-x64.tar.gz) | Run `./install.sh` |
+| Linux ARM64 | [dl-bridge-0.4.2-linux-arm64.tar.gz](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.2/dl-bridge-0.4.2-linux-arm64.tar.gz) | Run `./install.sh` |
+| macOS Apple Silicon | [dl-bridge-0.4.2-macos-arm64.tar.gz](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.2/dl-bridge-0.4.2-macos-arm64.tar.gz) | Double-click `Install.command` |
+| macOS Intel | [dl-bridge-0.4.2-macos-x64.tar.gz](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.2/dl-bridge-0.4.2-macos-x64.tar.gz) | Double-click `Install.command` |
 
-1. Extract the archive and open a terminal in the directory containing `dl` or `dl.exe`. Run the command above. Use PowerShell on Windows. On Linux and macOS, `uname -m` reports `x86_64` for x64 and `aarch64` or `arm64` for ARM64.
-2. In Gopeed, open Extensions and install from the `extension_folder` printed by setup. If the folder option is hidden, click the install button five times to enable developer mode. **Keep the paired folder private.** It contains a local token.
-3. Create a task, paste a link and select files. If prompted, scan the QR code or open an isolated browser. If Gopeed times out, finish signing in and paste the link again or resume the task.
+1. Run the launcher above. Type `y` and press Enter to start the service at desktop sign-in, or press Enter to skip. The launcher saves a private copy of the service and asks Gopeed to load its paired extension.
+2. Once **dl bridge** appears under Extensions, create a task, paste a link and select files. If prompted, scan the QR code or use a browser to sign in.
 
-Setup starts the background service. On Windows and Linux, repeat the command after a reboot. On macOS use `./dl gopeed setup --at-login` for login startup. Check results with `./dl gopeed status` and stop the service with `./dl gopeed stop`. On Windows, substitute `.\dl.exe` for `./dl` throughout this guide.
+**Gopeed did not open or the extension is missing?** In Extensions, install from the folder shown by the launcher. Click Install five times if the folder option is hidden. Keep this folder private. It contains a local token.
 
-Run `./dl doctor` to inspect optional tools. Install `yt-dlp` for sites that require it and `ffmpeg` for merging tracks, muxing playlist entries and cutting clips. Install Gopeed and these tools separately. The Linux packages are built on Ubuntu 24.04. Older glibc and musl environments may require a source build. Packages have no developer signature or Apple notarization. Check downloads against [SHA256SUMS](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.1/SHA256SUMS).
+Without startup enabled, run `./dl gopeed setup` after a reboot. Use `./dl gopeed status` to check the service, `./dl gopeed stop` to stop it and `./dl gopeed disable-autostart` to remove login startup. On Windows, substitute `.\dl.exe` for `./dl`.
+
+Run `./dl doctor` to inspect optional tools. Install `yt-dlp` for sites that require it and `ffmpeg` for merging tracks, muxing playlist entries and cutting clips. Install Gopeed and these tools separately. The Linux packages are built on Ubuntu 24.04. Older glibc and musl environments may require a source build. Packages have no developer signature or Apple notarization. Check downloads against [SHA256SUMS](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.2/SHA256SUMS).
 
 <details>
 <summary>Build from source, upgrade or install only the extension</summary>
@@ -36,7 +37,7 @@ cargo build --locked --release -p dl-cli
 ./dl gopeed setup
 ```
 
-To upgrade, finish active transfers, stop the old service, run `gopeed setup` with the new binary and reinstall the resulting folder. For manual pairing, keep `./dl serve` running and enter its endpoint and token in the extension settings. Install the extracted [extension-only ZIP](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.1/dl-bridge-0.4.1.zip) or use the Git URL below. See the [Gopeed guide in Chinese](docs/gopeed.md).
+To upgrade, finish active transfers, disable the old login item and stop the old service. Save your extension settings, remove the old extension in Gopeed and run the new launcher to avoid reusing the old directory. For manual pairing, keep `./dl serve` running and enter its endpoint and token in the extension settings. Install the extracted [extension-only ZIP](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.2/dl-bridge-0.4.2.zip) or use the Git URL below. See the [Gopeed guide in Chinese](docs/gopeed.md).
 
 ```text
 https://github.com/JeffeyChou/link-downloader-rust#gopeed/dl-bridge

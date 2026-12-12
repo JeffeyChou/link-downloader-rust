@@ -4,28 +4,36 @@
 
 ## 首次使用
 
-从 [Releases](https://github.com/JeffeyChou/link-downloader-rust/releases/latest) 下载包含系统和架构名称的平台包。Windows x64 选择 `windows-x64.zip`，用 PowerShell 在 `dl.exe` 所在目录运行 `.\dl.exe gopeed setup`。本文其余命令在 Windows 上同样用 `.\dl.exe` 替换 `./dl`。
+先安装 Gopeed 桌面版 2.0。从 [Releases](https://github.com/JeffeyChou/link-downloader-rust/releases/latest) 下载匹配系统和架构的 **0.4.2 平台包**，完整解压后按下表操作。Rust 程序已经内置扩展。
 
-Linux 和 macOS 按架构选择对应的 `.tar.gz`，解压后进入包含 `dl` 的目录。下方以 Linux x64 为例。源码用户可在仓库根目录先执行 `./scripts/build-dl.sh`，再运行相同的 `setup` 命令。
+| 平台 | 操作 | 选择登录自启时创建的项目 |
+| --- | --- | --- |
+| Windows x64 | 双击 `Install.cmd` | 当前用户「启动」目录中的快捷方式，需要 Windows PowerShell 和 WScript.Shell |
+| macOS Apple Silicon / Intel | 双击 `Install.command` | 用户 LaunchAgent |
+| Linux x64 / ARM64 | 在解压目录运行 `./install.sh` | XDG 桌面自启文件，需要桌面环境支持 |
+
+输入 `y` 并回车启用登录自启。直接回车跳过，不改已有启动项。安装脚本将后台程序按内容保存在 `DL_HOME/bin` 下，启动或复用本机服务，生成私有配对目录，然后通过 [Gopeed 的扩展安装协议](https://gopeed.com/docs/scheme) 请求加载该目录。系统若提示打开 Gopeed，请确认。看到 **dl bridge** 已启用后即可粘贴链接。只需在首次安装时完成配对。
+
+- **Gopeed 没有反应**。确认桌面版已安装，Linux 上检查 `xdg-open` 和 `gopeed:` 协议关联。系统接受启动请求后没有安装回执，请以 Gopeed 扩展列表为准。可以在「扩展 → 从文件夹安装」选择安装窗口显示的目录。入口隐藏时连续点击安装按钮五次。
+- **提示自启失败**。本次会话可继续使用。若之前已注册旧路径，先取消旧自启再重新安装。关闭服务不会取消下次登录自启，取消自启也不会中断下载。
+- **从旧版升级**。等下载结束，运行 `./dl gopeed disable-autostart` 和 `./dl gopeed stop`。记下设置并在 Gopeed 移除旧扩展，再启动新包的安装脚本。Gopeed 2.0 可能保留先前的扩展目录或令牌。重复安装会复用已运行的兼容服务，不会强制重启。
+- **隐私**。安装链接只携带本机目录和本地加载标志。不要分享或删除正被 Gopeed 使用的配对目录，里面有控制令牌。卸载时先停用自启、停止服务，再在 Gopeed 移除扩展。旧版程序副本可从 `DL_HOME/bin` 单独清理，保留其他状态文件以免丢失下载断点和账号。
+
+### 命令行与手动配对
+
+Windows 用 PowerShell 将 `./dl` 换成 `.\dl.exe`。源码用户先执行 `./scripts/build-dl.sh`。以下命令按需选择。
 
 ```sh
-tar -xzf dl-bridge-0.4.1-linux-x64.tar.gz
-cd dl-bridge-0.4.1-linux-x64
-./dl doctor
-./dl gopeed setup
+./dl gopeed install                 # 一次安装并请求 Gopeed 加载
+./dl gopeed install --at-login      # 同时启用自启
+./dl gopeed install --no-open --json  # 准备私有目录，不打开 Gopeed
+./dl gopeed setup                   # 只启动服务并输出配对目录
+./dl gopeed status
+./dl gopeed stop
+./dl gopeed disable-autostart
 ```
 
-从命令结果复制 `extension_folder`，在 Gopeed 的「扩展 → 从文件夹安装」中选择该目录。若安装页没有此选项，连续点击安装按钮五次开启桌面开发模式。这个私有目录的地址和配对凭据已经填好，只需安装一次。升级时重新执行 setup；如果目录变化，在 Gopeed 中换成新目录。手动从源码目录安装的用户也可以继续使用 `dl serve` 和扩展设置。详细的安装入口见 [Gopeed 扩展指南](https://gopeed.com/docs/dev-extension)。
-
-setup 会启动后台服务，可以关掉终端。在 macOS 上，使用下面的选项可以让 Rust 服务在下次登录桌面时启动。使用当前目录构建的二进制时，应保留该二进制的位置。
-
-```sh
-./dl gopeed setup --at-login       # macOS，可选
-./dl gopeed stop                   # 停止当前服务
-./dl gopeed disable-autostart      # macOS，移除下次登录启动项
-```
-
-Windows 和 Linux 上可以在登录桌面后执行 `dl gopeed setup`。同一数据目录、同一端口重复运行 setup 会复用已启动的服务。Gopeed 和 Rust 服务需在同一台机器。配对目录位于私有状态目录，内含本机控制令牌，请勿发布或共享。
+`setup` 保留原有行为，需在 Gopeed 手动选择 `extension_folder`。使用 `setup --at-login` 时请保留原程序路径。使用 `install --json` 时，`open_requested` 表示已发出打开请求，`startup_error` 表示可选的自启设置失败。自定义端口和数据目录时，后续命令需使用相同的 `--port` 和 `--data`。
 
 ## 手动安装公开扩展
 
@@ -38,7 +46,7 @@ Windows 和 Linux 上可以在登录桌面后执行 `dl gopeed setup`。同一�
 在本机交互终端运行并保持服务开启。如果默认端口已被原来的后台服务占用，等下载结束后先执行 `./dl gopeed stop`。服务仅在交互终端显示配对令牌，切勿把截图、令牌或含令牌的设置发给他人。
 
 - Git 安装跟随仓库默认分支。在 Gopeed 扩展页输入 `https://github.com/JeffeyChou/link-downloader-rust#gopeed/dl-bridge`，保留井号及其后的子目录。
-- 固定版本可下载 `dl-bridge-0.4.1.zip` 和同名 `.sha256`，在下载目录执行 `shasum -a 256 -c dl-bridge-0.4.1.zip.sha256`，解压到独立目录，再从包含 `manifest.json` 的文件夹安装。
+- 固定版本可下载 `dl-bridge-0.4.2.zip` 和同名 `.sha256`，在下载目录执行 `shasum -a 256 -c dl-bridge-0.4.2.zip.sha256`，解压到独立目录，再从包含 `manifest.json` 的文件夹安装。
 
 在扩展设置中填写终端打印的 `dl serve address` 和 `dl serve token`。另开终端执行 `./dl gopeed status` 检查服务。提示令牌错误时先核对是否使用了相同的 `DL_HOME`。若换回自动配对，停止前台服务，再执行 `./dl gopeed setup`，按上节步骤替换旧扩展。
 
