@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 from predicates import GUARDS, ROOT, expression, rust_source
 
 
@@ -31,12 +32,16 @@ def smt(name, assertions, expected='unsat', body=None):
 
 
 def main():
-    for tool in ['z3','rustfmt']:
+    if not __debug__:
+        raise RuntimeError('Verification requires Python assertions enabled')
+    for tool in ['z3','rustc','rustfmt']:
         if not shutil.which(tool):
             raise RuntimeError(f'{tool} is required; install/configure it explicitly (no automatic installation)')
     source=ROOT/'crates/dl-core/src/safety.rs'
     if source.read_text()!=rust_source():
         raise RuntimeError('Generated guard drift; review predicates.py and explicitly regenerate')
+    with tempfile.TemporaryDirectory() as build:
+        run(['rustc', '--edition=2024', '--crate-type=lib', '--out-dir', build, str(source)])
     # Fail if production stops calling the checked guards before payload writes.
     transfer=(ROOT/'crates/dl-core/src/transfer.rs').read_text()
     assert transfer.count('crate::safety::chunk_allowed(')==1
@@ -46,6 +51,29 @@ def main():
     max66='(_ bv18446744073709551615 66)'
     physical=f'(and (bvule {widened} {max66}) (bvule {widened} ((_ zero_extend 2) cap)) (or (not known) (bvule {widened} ((_ zero_extend 2) end))))'
     obligations={}
+    limits=(ROOT/'crates/dl-core/src/pan/concurrency.rs').read_text()
+    assert 'crate::safety::upstream_admit(' in limits
+    obligations['upstream_permit_never_exceeds_limit']=smt('upstream_admit',
+        '(assert admitted) (assert (or (bvuge active limit) (bvugt (bvadd active (_ bv1 64)) (_ bv16 64))))')
+    obligations['bridge_slice_within_fetched_block']=smt('bridge_read_bounds',
+        '(assert admitted) (assert (or (bvugt start offset) (bvugt offset (ite (bvult end stop) end stop)) (bvugt stop size) (bvugt (bvsub stop start) (_ bv4194304 64))))')
+    accounts=(ROOT/'crates/dl-core/src/store/quark_accounts.rs').read_text()
+    assert 'crate::safety::quark_generation_reusable(' in accounts
+    obligations['quark_bound_identity_cannot_be_reassigned']=smt('quark_generation_reusable',
+        '(assert admitted) (assert (or (and identified (not same_subject)) (and (not identified) (not same_grant))))')
+    bridge=(ROOT/'crates/dl-core/src/pan/gopeed.rs').read_text()
+    assert "crate::safety::bridge_read_bounds(" in bridge
+    assert bridge.index('crate::safety::bridge_block_allowed(')<bridge.index('cache.blocks.insert(index')
+    assert bridge.index('mega::verify(')<bridge.index('crate::safety::bridge_block_allowed(')
+    obligations['bridge_last_block_requires_verification']=smt('bridge_block_allowed',
+        '(assert admitted) (assert (or (bvuge present total) (and (= (bvadd present (_ bv1 64)) total) (not verified))))')
+    for path in ['pan.rs','pan/pan123.rs']:
+        assert 'crate::safety::cloud_save_allowed(' in (ROOT/'crates/dl-core/src'/path).read_text()
+    obligations['cloud_mutation_requires_consent_and_budget']=smt('cloud_save_allowed',
+        '(assert admitted) (assert (or (not consent) (= cap (_ bv0 64)) (bvugt size cap)))')
+    assert transfer.count('crate::safety::bounded_range_allowed(')==1
+    obligations['bounded_request_makes_progress_within_segment']=smt('bounded_range_allowed',
+        '(assert admitted) (assert (not (and (bvult start next) (bvule next end) (bvule (bvsub ((_ zero_extend 1) next) ((_ zero_extend 1) start)) ((_ zero_extend 1) limit)))))')
     obligations['chunk_sound_all_u64']=smt('chunk_allowed',f'(assert admitted)\n(assert (not {physical}))')
     obligations['chunk_complete_all_u64']=smt('chunk_allowed',f'(assert {physical})\n(assert (not admitted))')
     # Arithmetic evaluated after the first two short-circuit guards cannot wrap,
@@ -62,8 +90,8 @@ def main():
         'removed_overflow_checks':smt('chunk_allowed',f'(assert admitted)\n(assert (not {physical}))','sat',weak),
         'removed_retained_byte_check':smt('fresh_whole_allowed','(assert admitted)\n(assert (not (= done (_ bv0 64))))','sat','(and ok first known (= start (_ bv0 64)) (= end size))'),
     }
-    paths=['crates/dl-core/src/safety.rs','crates/dl-core/src/transfer.rs','verification/predicates.py','verification/check.py']
-    report={'status':'passed','solver':run(['z3','--version']),'smt_obligations':obligations,'mutation_counterexamples':negatives,'sha256':{p:hashlib.sha256((ROOT/p).read_bytes()).hexdigest() for p in paths},'scope':'Generated transfer arithmetic/whole-200 guards. Not a proof of the complete downloader, DB/filesystem/network, providers, or decoder correctness.'}
+    paths=['crates/dl-core/src/pan/concurrency.rs','crates/dl-core/src/store/quark_accounts.rs','crates/dl-core/src/pan/gopeed.rs','crates/dl-core/src/pan.rs','crates/dl-core/src/pan/pan123.rs','crates/dl-core/src/safety.rs','crates/dl-core/src/transfer.rs','verification/predicates.py','verification/check.py']
+    report={'status':'passed','solver':run(['z3','--version']),'smt_obligations':obligations,'mutation_counterexamples':negatives,'sha256':{p:hashlib.sha256((ROOT/p).read_bytes()).hexdigest() for p in paths},'scope':'Generated transfer arithmetic, whole-200, bounded range and cloud-save guards. Not a proof of the complete downloader, DB/filesystem/network, providers, or decoder correctness.'}
     (ROOT/'verification/last-report.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report,indent=2))
 

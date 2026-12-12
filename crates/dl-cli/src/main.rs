@@ -1,5 +1,12 @@
+mod bridge_cloud;
+mod bridge_login;
+mod bridge_video;
+mod gopeed_setup;
 mod human;
+mod login;
 mod serve;
+mod tui;
+mod workers;
 use clap::{
     Args, CommandFactory, FromArgMatches, Parser, Subcommand, error::ErrorKind, parser::ValueSource,
 };
@@ -32,7 +39,7 @@ Run `dl doctor` to check them. Scripts and agents: add --json, or see
 #[command(
     name = "dl",
     version,
-    about = "Download a link: files, YouTube/Bilibili videos, HLS streams, torrents.",
+    about = "Download files, cloud shares, videos, HLS streams and torrents.",
     after_help = AFTER_HELP
 )]
 struct Cli {
@@ -63,12 +70,33 @@ enum Command {
     Tasks,
     /// Check optional tools (yt-dlp, ffmpeg).
     Doctor,
+    /// Pair a local Gopeed extension and manage its background companion.
+    Gopeed {
+        #[command(subcommand)]
+        command: GopeedControl,
+    },
     /// Run the local bridge used by the Gopeed extension (loopback only).
     Serve {
         #[arg(long, default_value_t = serve::DEFAULT_PORT)]
         port: u16,
     },
-    /// Manage scoped site cookies (Douyin, Xiaohongshu, WeChat Channels).
+    /// Scan the provider QR, or open an isolated login browser with --browser.
+    Login(Login),
+    /// Browse cloud directories, select files and manage background downloads.
+    Tui {
+        #[arg(long)]
+        url: Option<String>,
+        #[arg(long, default_value = "")]
+        password: String,
+        #[arg(short = 'o', long, default_value = ".")]
+        output: PathBuf,
+    },
+    /// Browse and download cloud shares.
+    Pan {
+        #[command(subcommand)]
+        command: Pan,
+    },
+    /// Manage provider logins.
     Account {
         #[command(subcommand)]
         command: Account,
@@ -114,8 +142,10 @@ enum Command {
         #[command(subcommand)]
         command: Jobs,
     },
-    #[command(hide = true)]
+    /// Run or control the durable download worker.
     Worker {
+        #[command(subcommand)]
+        control: Option<WorkerControl>,
         #[arg(long)]
         once: bool,
     },
@@ -129,21 +159,114 @@ enum Command {
         command: Api,
     },
 }
+#[derive(Args)]
+struct Login {
+    /// Store this Quark login under its own local alias.
+    #[arg(long)]
+    account: Option<String>,
+    /// quark, baidu, 123, bilibili, douyin, xiaohongshu, wechat, youtube, x or instagram
+    site: String,
+    #[arg(long)]
+    browser: bool,
+    #[arg(long)]
+    browser_path: Option<PathBuf>,
+    /// Write only the QR image to a new PNG file for display by a frontend.
+    #[arg(long, conflicts_with = "browser")]
+    qr_file: Option<PathBuf>,
+}
+#[derive(Args)]
+struct Share {
+    url: String,
+    #[arg(short = 'p', long, default_value = "")]
+    password: String,
+    #[arg(long, default_value = "0")]
+    parent: String,
+}
+impl From<Share> for dl_core::pan::ShareRequest {
+    fn from(s: Share) -> Self {
+        Self {
+            url: normalize_url(s.url),
+            password: s.password,
+            parent: s.parent,
+        }
+    }
+}
+#[derive(Subcommand)]
+enum Pan {
+    /// List a share directory. Pass a directory ID using --parent to browse it.
+    #[command(alias = "ls")]
+    List(Share),
+    /// Download a directory tree under one budget, preserving subdirectories.
+    Folder {
+        #[command(flatten)]
+        share: Share,
+        #[arg(long)]
+        include: Vec<String>,
+        #[arg(long)]
+        exclude: Vec<String>,
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        plan_only: bool,
+        #[arg(long)]
+        allow_save: bool,
+        #[arg(long, default_value = "0")]
+        destination: String,
+        #[command(flatten)]
+        options: TransferArgs,
+    },
+    /// Download one listed file. Quark requires consent to retain a cloud copy.
+    Download {
+        #[command(flatten)]
+        share: Share,
+        #[arg(long)]
+        file_id: String,
+        /// Queue the resolved file for the existing worker.
+        #[arg(long)]
+        enqueue: bool,
+        #[arg(long)]
+        allow_save: bool,
+        #[arg(long, default_value = "0")]
+        destination: String,
+        #[command(flatten)]
+        options: TransferArgs,
+    },
+}
 #[derive(Subcommand)]
 enum Account {
-    Login {
+    Login(Login),
+    /// List local Quark profiles with the active profile and last known membership.
+    List {
         site: String,
+    },
+    /// Select the Quark profile used for new downloads.
+    #[command(alias = "switch")]
+    Use {
+        site: String,
+        name: String,
+    },
+    /// Verify a provider login and show available membership information.
+    Check {
+        site: String,
+        #[arg(long)]
+        account: Option<String>,
     },
     Status {
         site: String,
+        #[arg(long)]
+        account: Option<String>,
     },
     Import {
         site: String,
+        #[arg(long)]
+        account: Option<String>,
         #[arg(long, default_value = "-")]
         input: String,
     },
     Clear {
         site: String,
+        #[arg(long)]
+        account: Option<String>,
     },
 }
 #[derive(Subcommand)]
@@ -168,6 +291,40 @@ enum Jobs {
     Retry {
         id: String,
     },
+}
+#[derive(Subcommand)]
+enum GopeedControl {
+    /// Check the paired companion, local Quark profiles and last completion.
+    Status {
+        #[arg(long,default_value_t=serve::DEFAULT_PORT)]
+        port: u16,
+    },
+    /// Start the companion and generate a private extension folder with pairing configured.
+    Setup {
+        /// Start the helper on macOS desktop login.
+        #[cfg(target_os = "macos")]
+        #[arg(long)]
+        at_login: bool,
+        #[arg(long,default_value_t=serve::DEFAULT_PORT)]
+        port: u16,
+    },
+    /// Remove the macOS login item for this profile.
+    #[cfg(target_os = "macos")]
+    DisableAutostart {
+        #[arg(long,default_value_t=serve::DEFAULT_PORT)]
+        port: u16,
+    },
+    /// Stop the companion for this data directory.
+    Stop {
+        #[arg(long,default_value_t=serve::DEFAULT_PORT)]
+        port: u16,
+    },
+}
+#[derive(Subcommand)]
+enum WorkerControl {
+    Start,
+    Status,
+    Stop,
 }
 #[derive(Subcommand)]
 enum Workspace {
@@ -468,6 +625,7 @@ async fn run(cli: Cli, home: PathBuf, cancel: CancellationToken) -> Result<Value
         Command::Doctor => {
             return Ok(dl_core::media::doctor(&dl_core::media::Tools::default(), &cancel).await);
         }
+        Command::Gopeed { command } => return gopeed_setup::run(home, command).await,
         Command::Serve { port } => return serve::run(home, port, cancel).await,
         _ => {}
     }
@@ -495,7 +653,24 @@ async fn run(cli: Cli, home: PathBuf, cancel: CancellationToken) -> Result<Value
         Command::Resume { id } => Ok(json!(engine.resume(&id, cancel).await?)),
         Command::Refresh { id } => Ok(json!(engine.refresh_source(&id, cancel).await?)),
         Command::Task { id } => Ok(json!(engine.task(&id)?)),
-        Command::Worker { once } => engine.run_worker(once, cancel).await,
+        Command::Tui {
+            url,
+            password,
+            output,
+        } => {
+            tui::run(&engine, url.map(normalize_url), password, output, cancel).await?;
+            Ok(json!({"closed":true}))
+        }
+        Command::Worker { once, control } => match control {
+            None => engine.run_worker(once, cancel).await,
+            Some(_) if once => Err(input_error("--once applies to foreground worker execution")),
+            Some(WorkerControl::Start) => {
+                workers::start_worker(&engine).await?;
+                Ok(json!({"running":true}))
+            }
+            Some(WorkerControl::Status) => Ok(json!({"running":engine.worker_running()?})),
+            Some(WorkerControl::Stop) => engine.stop_worker(),
+        },
         Command::Events { after, limit } => Ok(json!(engine.events(after, limit)?)),
         Command::Jobs { command } => match command {
             Jobs::Submit {
@@ -512,10 +687,98 @@ async fn run(cli: Cli, home: PathBuf, cancel: CancellationToken) -> Result<Value
             Jobs::Cancel { id } => Ok(json!(engine.cancel_job(&id)?)),
             Jobs::Retry { id } => Ok(json!(engine.retry_job(&id)?)),
         },
+        Command::Pan { command } => match command {
+            Pan::Folder {
+                share,
+                include,
+                exclude,
+                dry_run,
+                plan_only,
+                allow_save,
+                destination,
+                options,
+            } => {
+                engine
+                    .pan_folder(
+                        dl_core::pan::FolderRequest {
+                            share: share.into(),
+                            include,
+                            exclude,
+                            dry_run,
+                            plan_only,
+                            allow_save,
+                            destination,
+                            options: options.into(),
+                        },
+                        cancel,
+                    )
+                    .await
+            }
+            Pan::List(share) => Ok(json!(engine.pan_list(share.into(), cancel).await?)),
+            Pan::Download {
+                share,
+                file_id,
+                allow_save,
+                destination,
+                options,
+                enqueue,
+            } => {
+                let request = dl_core::pan::DownloadRequest {
+                    share: share.into(),
+                    file_id,
+                    allow_save,
+                    destination,
+                    options: options.into(),
+                };
+                if enqueue {
+                    engine.enqueue_pan(&request, cancel).await
+                } else {
+                    Ok(json!(engine.pan_download(request, cancel).await?))
+                }
+            }
+        },
+        Command::Login(args)
+        | Command::Account {
+            command: Account::Login(args),
+        } => {
+            let engine = engine.scoped_account(&args.site, args.account.as_deref())?;
+            login::run(
+                &engine,
+                &args.site,
+                args.browser,
+                args.browser_path.as_deref(),
+                args.qr_file.as_deref(),
+                cancel,
+            )
+            .await
+        }
         Command::Account { command } => match command {
-            Account::Login { site } | Account::Status { site } => engine.site_session_status(&site),
-            Account::Clear { site } => engine.clear_site_session(&site),
-            Account::Import { site, input } => {
+            Account::Login(_) => unreachable!(),
+            Account::List { site } => {
+                if site != "quark" {
+                    return Err(input_error("Named accounts are supported for quark"));
+                }
+                engine.quark_accounts()
+            }
+            Account::Use { site, name } => {
+                engine.named_account(&site, &name)?.use_quark_account(&name)
+            }
+            Account::Check { site, account } => {
+                let scoped = engine.scoped_account(&site, account.as_deref())?;
+                scoped.check_account(&site, &cancel).await
+            }
+            Account::Status { site, account } => engine
+                .scoped_account(&site, account.as_deref())?
+                .site_session_status(&site),
+            Account::Clear { site, account } => engine
+                .scoped_account(&site, account.as_deref())?
+                .clear_site_session(&site),
+            Account::Import {
+                site,
+                account,
+                input,
+            } => {
+                let engine = engine.scoped_account(&site, account.as_deref())?;
                 let cookies = serde_json::from_value(read_input(&input)?).map_err(|_| {
                     input_error("Expected an array of scoped cookies; values are not echoed")
                 })?;
@@ -523,7 +786,9 @@ async fn run(cli: Cli, home: PathBuf, cancel: CancellationToken) -> Result<Value
             }
         },
         Command::Tasks => Ok(json!(engine.tasks()?)),
-        Command::Serve { .. } => unreachable!("handled before opening the engine"),
+        Command::Gopeed { .. } | Command::Serve { .. } => {
+            unreachable!("handled before opening the engine")
+        }
         Command::Expand { id, entry } => Ok(json!(engine.expand(&id, &entry, cancel).await?)),
         Command::Api {
             command: Api::Call { operation, input },

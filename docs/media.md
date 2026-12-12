@@ -48,9 +48,12 @@ export DL_FFMPEG=/path/to/ffmpeg
 - `transport` distinguishes http/hls/unsupported; `native_http:false` alone does
   not mean unsupported. HLS assembly can temporarily use about three times the
   content size on disk. Fragment and completed-artifact state is retained.
-- ffmpeg receives only local files and an input format/protocol allowlist, so a
+- For CLI merging and HLS assembly, ffmpeg receives only local files and an input format/protocol allowlist, so a
   downloaded playlist cannot silently make ffmpeg fetch additional network URLs.
   This reduces exposure but is not a general subprocess sandbox.
+- [Gopeed](gopeed.md) playlist entries and clips use a separate streaming path.
+  ffmpeg reads through a temporary loopback service. Clips are re-encoded with
+  H.264 and AAC. Interrupted generated streams restart from their beginning.
 
 Subprocesses have bounded JSON/log output, timeouts and cancellation. Unix uses a
 fresh process group and kills that group on cancellation; Windows uses taskkill
@@ -77,8 +80,9 @@ only User-Agent, Accept and Accept-Language overrides enter that compatibility
 process. Cookie, Authorization, Referer and other caller headers produce the
 explicit blocked error `EXTRACTOR_HEADER_SCOPE` instead of being forwarded globally.
 Use an external/scoped resolver and register its direct HTTP sources. Supported
-native sites have provider-scoped `account.*` operations; the standalone extractor
-does not inherit those cookies. Old account stores are never imported automatically.
+native sites have provider-scoped `account.*` operations; for Bilibili and YouTube,
+yt-dlp can receive a temporary cookie file scoped to the matching provider.
+The optional X adapter can similarly supply X cookies to gallery-dl. Old account stores are never imported automatically.
 
 Native HTTP requests with authentication or other non-public headers refuse
 cross-origin redirects (`REDIRECT_REJECTED`); re-resolve the destination rather

@@ -1,9 +1,11 @@
 //! Native site metadata resolvers. Credentials are used only by bounded,
 //! provider-scoped metadata clients; media byte transfer remains in the core.
+mod check;
 mod douyin;
 mod json_page;
 mod mp4;
 pub mod session;
+mod social;
 mod telegram;
 mod wechat;
 mod xiaohongshu;
@@ -23,6 +25,13 @@ const MOBILE_UA: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) 
 const DESKTOP_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Site {
+    Quark,
+    X,
+    Instagram,
+    Youtube,
+    Baidu,
+    Bilibili,
+    Pan123,
     Douyin,
     Xiaohongshu,
     Wechat,
@@ -32,18 +41,33 @@ pub(crate) enum Site {
 impl Site {
     pub fn named(name: &str) -> Result<Self, Fault> {
         match name {
+            "instagram" => Ok(Self::Instagram),
+            "x" => Ok(Self::X),
+            "youtube" => Ok(Self::Youtube),
+            "bilibili" => Ok(Self::Bilibili),
+            "123" | "123pan" => Ok(Self::Pan123),
+            "yuanbao" => Ok(Self::Wechat),
+            "baidu" => Ok(Self::Baidu),
+            "quark" => Ok(Self::Quark),
             "douyin" => Ok(Self::Douyin),
             "xiaohongshu" => Ok(Self::Xiaohongshu),
             "wechat" => Ok(Self::Wechat),
             _ => Err(Fault::new(
                 "INVALID_ARGUMENT",
                 "account",
-                "site must be douyin, xiaohongshu or wechat",
+                "Unknown login site. Choose quark, baidu, 123, bilibili, douyin, xiaohongshu, wechat, instagram, x or youtube",
             )),
         }
     }
     pub fn key(self) -> &'static str {
         match self {
+            Self::X => "x",
+            Self::Instagram => "instagram",
+            Self::Youtube => "youtube",
+            Self::Bilibili => "bilibili",
+            Self::Pan123 => "123",
+            Self::Baidu => "baidu",
+            Self::Quark => "quark",
             Self::Douyin => "douyin",
             Self::Xiaohongshu => "xiaohongshu",
             Self::Wechat => "wechat",
@@ -52,14 +76,30 @@ impl Site {
     }
     pub fn login_url(self) -> &'static str {
         match self {
+            Self::X => "https://x.com/",
+            Self::Instagram => "https://www.instagram.com/",
+            Self::Youtube => "https://www.youtube.com/",
+            Self::Bilibili => "https://www.bilibili.com/",
+            Self::Pan123 => "https://www.123pan.com/",
+            Self::Baidu => "https://pan.baidu.com/disk/main",
+            Self::Quark => "https://pan.quark.cn/",
             Self::Douyin => "https://www.douyin.com/",
             Self::Xiaohongshu => "https://www.xiaohongshu.com/explore",
             Self::Wechat => "https://yuanbao.tencent.com/",
             Self::Telegram => "https://t.me/",
         }
     }
-    fn cookie_domain(self, host: &str) -> bool {
+    pub(crate) fn cookie_domain(self, host: &str) -> bool {
         match self {
+            Self::X => within(host, "x.com") || within(host, "twitter.com"),
+            Self::Instagram => within(host, "instagram.com"),
+            Self::Youtube => within(host, "youtube.com"),
+            Self::Bilibili => within(host, "bilibili.com"),
+            Self::Pan123 => false,
+            Self::Baidu => host == "baidu.com" || host == "pan.baidu.com",
+            Self::Quark => {
+                host == "quark.cn" || host == "drive-pc.quark.cn" || host == "pan.quark.cn"
+            }
             Self::Douyin => within(host, "douyin.com") || within(host, "iesdouyin.com"),
             Self::Xiaohongshu => within(host, "xiaohongshu.com") || within(host, "rednote.com"),
             Self::Wechat => within(host, "yuanbao.tencent.com") || host == "channels.weixin.qq.com",
@@ -68,6 +108,19 @@ impl Site {
     }
     fn metadata_host(self, host: &str) -> bool {
         match self {
+            Self::X => matches!(
+                host,
+                "x.com"
+                    | "www.x.com"
+                    | "twitter.com"
+                    | "www.twitter.com"
+                    | "cdn.syndication.twimg.com"
+            ),
+            Self::Instagram => matches!(host, "instagram.com" | "www.instagram.com"),
+            Self::Youtube => false,
+            Self::Bilibili | Self::Pan123 => false,
+            Self::Baidu => host == "pan.baidu.com",
+            Self::Quark => host == "pan.quark.cn",
             Self::Douyin => matches!(
                 host,
                 "v.douyin.com"
@@ -118,8 +171,10 @@ fn safe_url(text: &str) -> Result<Url, Fault> {
     }
     Ok(url)
 }
-fn input_url(text: &str) -> Result<Url, Fault> {
-    if let Ok(url) = safe_url(text.trim()) {
+pub(crate) fn input_url(text: &str) -> Result<Url, Fault> {
+    if !text.trim().contains(char::is_whitespace)
+        && let Ok(url) = safe_url(text.trim())
+    {
         return Ok(url);
     }
     let mut positions = text
@@ -146,14 +201,18 @@ fn input_url(text: &str) -> Result<Url, Fault> {
         .unwrap_or("")
         .trim_end_matches(['。', '，', '！', '；', ')', ',', '.']);
     let url = safe_url(candidate)?;
-    if ![
-        Site::Douyin,
-        Site::Xiaohongshu,
-        Site::Wechat,
-        Site::Telegram,
-    ]
-    .iter()
-    .any(|s| s.metadata_host(url.host_str().unwrap_or("")))
+    if !crate::pan::is_cloud_host(url.host_str().unwrap_or(""))
+        && ![
+            Site::X,
+            Site::Instagram,
+            Site::Quark,
+            Site::Douyin,
+            Site::Xiaohongshu,
+            Site::Wechat,
+            Site::Telegram,
+        ]
+        .iter()
+        .any(|s| s.metadata_host(url.host_str().unwrap_or("")))
     {
         return Err(Fault::new(
             "INVALID_URL",
@@ -167,6 +226,9 @@ pub(crate) fn classify(text: &str) -> Result<Option<Site>, Fault> {
     let url = input_url(text)?;
     let host = url.host_str().unwrap_or("");
     Ok([
+        Site::X,
+        Site::Instagram,
+        Site::Quark,
         Site::Douyin,
         Site::Xiaohongshu,
         Site::Wechat,
@@ -174,6 +236,19 @@ pub(crate) fn classify(text: &str) -> Result<Option<Site>, Fault> {
     ]
     .into_iter()
     .find(|s| s.metadata_host(host)))
+}
+pub fn login_site(raw: &str) -> Option<&'static str> {
+    let url = input_url(raw).ok()?;
+    match url.host_str()? {
+        "space.bilibili.com" | "b23.tv" | "www.bilibili.com" | "bilibili.com"
+        | "m.bilibili.com" => Some("bilibili"),
+        "youtube.com" | "www.youtube.com" | "m.youtube.com" | "youtu.be" => Some("youtube"),
+        _ => classify(raw)
+            .ok()
+            .flatten()
+            .filter(|s| *s != Site::Telegram)
+            .map(Site::key),
+    }
 }
 fn site_fault(code: &str, site: Site, message: &str) -> Fault {
     let mut error = Fault::new(code, "site", &format!("{}: {message}", site.key()));
@@ -329,7 +404,7 @@ impl MetadataClient {
             .map_err(|_| site_fault("SITE_CHANGED", self.site, "Provider did not return JSON"))
     }
 }
-async fn bounded(
+pub(crate) async fn bounded(
     response: reqwest::Response,
     limit: usize,
     cancel: &CancellationToken,
@@ -476,6 +551,25 @@ impl Engine {
         }
         let client = MetadataClient::new(site, self.site_jar(site)?)?;
         let resolved = match site {
+            Site::Instagram => social::resolve(&client, &url, cancel).await?,
+            Site::X => match social::resolve(&client, &url, cancel).await {
+                Err(e)
+                    if matches!(
+                        e.code.as_str(),
+                        "NO_MEDIA" | "CONTENT_UNAVAILABLE" | "SITE_CHANGED" | "AUTH_REQUIRED"
+                    ) =>
+                {
+                    social::x_fallback(self, &url, cancel, e).await?
+                }
+                other => other?,
+            },
+            Site::Youtube | Site::Pan123 | Site::Bilibili | Site::Baidu | Site::Quark => {
+                return Err(site_fault(
+                    "SELECTION_REQUIRED",
+                    site,
+                    "Use dl pan list URL, then dl pan download URL --file-id ID --allow-save",
+                ));
+            }
             Site::Douyin => douyin::resolve(&client, url, cancel).await?,
             Site::Xiaohongshu => xiaohongshu::resolve(&client, url, cancel).await?,
             Site::Wechat => wechat::resolve(&client, url, cancel).await?,
@@ -484,7 +578,8 @@ impl Engine {
         // A single public Telegram media item is an ordinary native HTTP file:
         // size, validators and resume come from the CDN response. The signed
         // CDN URL is the private source of this probe.
-        if site == Site::Telegram && resolved.assets.len() == 1 {
+        if matches!(site, Site::Telegram | Site::X | Site::Instagram) && resolved.assets.len() == 1
+        {
             let asset = resolved.assets.into_iter().next().expect("one asset");
             let probe = http::inspect(&self.client, &asset, cancel).await?;
             self.store.put_probe(&probe, &asset)?;

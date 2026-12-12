@@ -357,10 +357,52 @@ impl Engine {
         })?;
         Ok(())
     }
-    /// A worker must be started explicitly. Shutdown pauses active work; startup
-    /// marks abandoned running jobs interrupted rather than silently replaying them.
+    pub fn data_dir(&self) -> &std::path::Path {
+        &self.store.home
+    }
+    pub fn worker_running(&self) -> Result<bool, Fault> {
+        self.store.service_running()
+    }
+    pub fn stop_worker(&self) -> Result<Value, Fault> {
+        let generation = self.store.optional_document::<String>("worker-instance")?;
+        if let Some(id) = generation
+            && self.worker_running()?
+        {
+            self.store.put_document("worker-stop", &id)?;
+            return Ok(json!({"stop_requested":true}));
+        }
+        Ok(json!({"stop_requested":false}))
+    }
     pub async fn run_worker(&self, once: bool, cancel: CancellationToken) -> Result<Value, Fault> {
         let _lease = self.store.worker_lock()?;
+        if once {
+            return self.worker_loop(true, cancel).await;
+        }
+        let generation = uuid::Uuid::new_v4().to_string();
+        self.store.put_document("worker-instance", &generation)?;
+        let _service = self.store.service_lock()?;
+        let stopping = cancel.child_token();
+        let watch = async {
+            loop {
+                if self
+                    .store
+                    .optional_document::<String>("worker-stop")?
+                    .as_deref()
+                    == Some(&generation)
+                {
+                    return Ok::<(), Fault>(());
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            }
+        };
+        let work = self.worker_loop(once, stopping.clone());
+        tokio::pin!(work);
+        tokio::select! {
+            v=&mut work=>v,
+            r=watch=>{stopping.cancel();let result=work.await;r?;result}
+        }
+    }
+    async fn worker_loop(&self, once: bool, cancel: CancellationToken) -> Result<Value, Fault> {
         self.interrupt_abandoned_jobs()?;
         let mut processed = 0u64;
         let mut last = None;

@@ -45,6 +45,7 @@ impl Engine {
                 include_str!("../../../sdk/python/downloader.py"),
             ),
             ("docs/api.md", include_str!("../../../docs/api.md")),
+            ("docs/cloud.md", include_str!("../../../docs/cloud.md")),
             ("docs/media.md", include_str!("../../../docs/media.md")),
             (
                 "docs/formal-checks.md",

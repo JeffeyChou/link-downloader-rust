@@ -9,3 +9,18 @@
 .DS_Store
 __pycache__/
 .venv/
+/dist/
+*.log
+*.py[cod]
+
+# Local sessions, browser profiles and Gopeed pairing data
+serve-token
+gopeed-extension-*/
+gopeed-cache/
+browser-login-*/
+gopeed.db*
+cookies.txt
+cookies.json
+accounts.dat
+qr.png
+*-qr.png

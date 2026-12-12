@@ -48,7 +48,7 @@ fn identity(source: &Source) -> Result<SourceIdentity, Fault> {
         query,
     })
 }
-fn same_location(old: &Source, new: &Source) -> Result<(), Fault> {
+pub(crate) fn same_location(old: &Source, new: &Source) -> Result<(), Fault> {
     if identity(old)? != identity(new)? {
         return Err(Fault::new(
             "SOURCE_CHANGED",
@@ -108,7 +108,22 @@ impl Engine {
     pub async fn refresh_source(&self, id: &str, cancel: CancellationToken) -> Result<Task, Fault> {
         let _guard = self.store.lock()?;
         let task = self.store.task(id)?;
-        let result = self.refresh_media(&task, &cancel).await;
+        let result = async {
+            if matches!(task.status, Status::Completed | Status::Finalizing) {
+                return Err(Fault::new(
+                    "INVALID_STATE",
+                    "refresh",
+                    "Completed/finalizing tasks do not need a source refresh",
+                ));
+            }
+            if let Some(source) = self.refreshed_cloud_source(&task.probe_id, &cancel).await? {
+                let replacement = self.checked_replacement(&task, source, &cancel).await?;
+                self.store.replace_sources(&[replacement], None)
+            } else {
+                self.refresh_media(&task, &cancel).await
+            }
+        }
+        .await;
         result.map_err(|mut error| {
             error.task_id = Some(id.into());
             error.probe_id = Some(task.probe_id.clone());
@@ -150,7 +165,7 @@ impl Engine {
             let recipe = self.store.document(&format!("media:{}", fresh.id))?;
             (fresh, recipe)
         } else {
-            media::inspect(&self.tools, &original, cancel).await?
+            media::inspect(self, &original, cancel).await?
         };
         if !fresh
             .variants

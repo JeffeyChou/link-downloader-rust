@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gopeed · 网站登录</title>
+<style nonce="NONCE_VALUE">
+:root{color-scheme:light dark;font:16px/1.6 system-ui,sans-serif}body{max-width:31rem;margin:8vh auto;padding:0 1.4rem}h1{font-size:1.65rem}#qr{display:block;max-width:100%;width:18rem;height:auto;image-rendering:pixelated;margin:1rem 0}button{font:inherit;padding:.45rem .85rem;margin:.25rem .35rem .25rem 0;cursor:pointer;border-radius:.45rem;border:1px solid #8888}button.primary{background:#1559af;color:white}button:disabled{cursor:wait}#qr[hidden],button[hidden]{display:none}
+</style>
+<h1 id="title">Gopeed 网站登录</h1>
+<p id="hint" role="status">正在连接本机下载服务…</p>
+<img id="qr" alt="官方登录二维码" hidden>
+<div><button id="scan" class="primary" hidden>扫码登录</button><button id="browser" hidden>浏览器登录</button><button id="cancel" hidden>取消登录</button></div>
+<script nonce="NONCE_VALUE">
+const key=location.hash.slice(1);
+history.replaceState(null,"",location.pathname);
+const title=document.getElementById("title"),hint=document.getElementById("hint"),qr=document.getElementById("qr");
+const scan=document.getElementById("scan"),web=document.getElementById("browser"),cancel=document.getElementById("cancel");
+let finished=false, pending=false;
+async function update(action){
+  if(finished||pending)return;
+  pending=true;
+  try{
+    const res=await fetch(location.pathname,{method:"POST",redirect:"error",cache:"no-store",credentials:"omit",
+      headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},body:JSON.stringify({action})});
+    if(!res.ok)throw new Error();
+    const v=await res.json();
+    title.textContent=v.site_name+"登录"+(v.account?" · "+v.account:"");
+    finished=["ready","failed","cancelled"].includes(v.state);
+    hint.textContent=v.message;
+    scan.hidden=!v.can_scan||!["choose","qr_unavailable"].includes(v.state);
+    scan.textContent=v.state==="qr_unavailable"?"重新获取二维码":"扫码登录";
+    web.hidden=finished||v.state==="browser"||v.state==="switching";
+    web.textContent=["qr","preparing","qr_unavailable"].includes(v.state)?"改用浏览器登录":"浏览器登录";
+    cancel.hidden=finished;
+    if(v.png){const src="data:image/png;base64,"+v.png;if(qr.src!==src)qr.src=src;qr.hidden=false;}
+    else{qr.hidden=true;qr.removeAttribute("src");}
+  }catch(_){finished=true;qr.hidden=scan.hidden=web.hidden=cancel.hidden=true;hint.textContent="登录窗口已过期或本机服务不可用。请回到 Gopeed 重新发起登录。";}
+  finally{pending=false;}
+}
+scan.onclick=()=>update("scan");web.onclick=()=>update("browser");cancel.onclick=()=>update("cancel");
+update("status");setInterval(()=>update("status"),750);
+</script></html>

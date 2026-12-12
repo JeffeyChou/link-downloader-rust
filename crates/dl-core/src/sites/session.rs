@@ -67,35 +67,85 @@ impl Engine {
         }
         // One atomic replacement in the existing private database. No raw-cookie
         // response, browser-file migration, or silent merge across accounts.
+        if site == Site::Quark {
+            return self.save_quark_session(&cookies, None, None);
+        }
         self.store.put_document(&key(site), &cookies)?;
         self.site_session_status(site.key())
     }
     pub fn site_session_status(&self, site: &str) -> Result<Value, Fault> {
         let site = Site::named(site)?;
-        let cookies = self
-            .store
-            .optional_document::<Vec<SessionCookie>>(&key(site))?
-            .unwrap_or_default();
-        Ok(json!({"site":site.key(), "stored_cookies":cookies.len(),
+        if site == Site::Pan123 {
+            let stored = self
+                .store
+                .optional_document::<String>(crate::pan::pan123::ACCOUNT)?
+                .is_some_and(|s| !s.is_empty());
+            return Ok(
+                json!({"site":"123","stored_token":stored,"authentication":"not_checked","login_command":"dl login 123","browser_command":"dl login 123 --browser","login_url":site.login_url()}),
+            );
+        }
+        let profile = if site == Site::Quark {
+            self.selected_quark()?
+        } else {
+            None
+        };
+        let cookies = if site == Site::Quark {
+            profile
+                .as_ref()
+                .map(|p| p.cookies.clone())
+                .unwrap_or_default()
+        } else {
+            self.store
+                .optional_document::<Vec<SessionCookie>>(&key(site))?
+                .unwrap_or_default()
+        };
+        let mut status = json!({"site":site.key(), "stored_cookies":cookies.len(),
             "unexpired_cookies":cookies.iter().filter(|c| alive(c)).count(),
             "authentication":"not_checked", "login_url":site.login_url(),
-            "instructions":"Open login_url in an explicitly authorized browser, scan the site's login QR if offered, then import only this site's cookies through account.import. No browser or worker starts automatically."}))
+            "login_command":format!("dl login {}",site.key()),"browser_command":format!("dl login {} --browser",site.key()),
+            "instructions":"Run login_command and scan the QR. Use browser_command for an isolated interactive login."});
+        if site == Site::Quark {
+            let name = match (&profile, &self.quark_selector) {
+                (Some(p), _) => p.name.as_str(),
+                (None, crate::store::quark_accounts::Selector::Name(n)) => n.as_str(),
+                _ => "default",
+            };
+            status["login_command"] = json!(format!("dl login quark --account {name}"));
+            status["browser_command"] = json!(format!("dl login quark --account {name} --browser"));
+        }
+        if let Some(p) = profile {
+            status["account"] = json!(p.name);
+            status["active"] = json!(p.active);
+            status["member_type"] = json!(p.member);
+        }
+        Ok(status)
     }
     pub fn clear_site_session(&self, site: &str) -> Result<Value, Fault> {
         let site = Site::named(site)?;
+        if site == Site::Quark {
+            return self.clear_quark_session();
+        }
+        if site == Site::Pan123 {
+            self.store.put_document(crate::pan::pan123::ACCOUNT, &"")?;
+        }
         self.store
             .put_document(&key(site), &Vec::<SessionCookie>::new())?;
         // Logical removal only; SQLite/WAL is not secure erasure and remote logout
         // is not performed. Existing signed download recipes remain unchanged.
         self.site_session_status(site.key())
     }
-    pub(super) fn site_jar(&self, site: Site) -> Result<Arc<Jar>, Fault> {
+    pub(crate) fn site_jar(&self, site: Site) -> Result<Arc<Jar>, Fault> {
         let jar = Arc::new(Jar::default());
-        for cookie in self
-            .store
-            .optional_document::<Vec<SessionCookie>>(&key(site))?
-            .unwrap_or_default()
-        {
+        let cookies = if site == Site::Quark {
+            self.selected_quark()?
+                .map(|p| p.cookies)
+                .unwrap_or_default()
+        } else {
+            self.store
+                .optional_document::<Vec<SessionCookie>>(&key(site))?
+                .unwrap_or_default()
+        };
+        for cookie in cookies {
             validate(site, &cookie)?;
             if !alive(&cookie) {
                 continue;
@@ -124,7 +174,7 @@ impl Engine {
         Ok(jar)
     }
 }
-fn validate(site: Site, c: &SessionCookie) -> Result<(), Fault> {
+pub(crate) fn validate(site: Site, c: &SessionCookie) -> Result<(), Fault> {
     let domain = c.domain.trim_start_matches('.');
     let valid_name = !c.name.is_empty()
         && c.name
@@ -146,7 +196,15 @@ fn validate(site: Site, c: &SessionCookie) -> Result<(), Fault> {
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         });
-    if !site.cookie_domain(domain)
+    if (site == Site::Quark
+        && (c.domain != ".quark.cn"
+            || c.path != "/"
+            || !c.secure
+            || !matches!(
+                c.name.as_str(),
+                "__pus" | "__puus" | "__kp" | "__kps" | "__ktd"
+            )))
+        || !site.cookie_domain(domain)
         || !valid_domain
         || c.domain.starts_with("..")
         || !valid_name
@@ -170,6 +228,56 @@ fn validate(site: Site, c: &SessionCookie) -> Result<(), Fault> {
 
 pub(super) fn has_cookie(jar: &Jar, url: &Url) -> bool {
     jar.cookies(url).is_some()
+}
+
+impl Engine {
+    pub(crate) fn extractor_cookie_file(
+        &self,
+        source: &crate::model::Source,
+    ) -> Result<Option<tempfile::NamedTempFile>, Fault> {
+        use std::io::Write;
+        let Ok(url) = Url::parse(&source.url) else {
+            return Ok(None);
+        };
+        if url.scheme() != "https" {
+            return Ok(None);
+        }
+        let Some(site) = super::login_site(&source.url)
+            .filter(|s| matches!(*s, "x" | "instagram" | "youtube" | "bilibili"))
+        else {
+            return Ok(None);
+        };
+        let site = Site::named(site)?;
+        let cookies = self
+            .store
+            .optional_document::<Vec<SessionCookie>>(&key(site))?
+            .unwrap_or_default();
+        if cookies.is_empty() {
+            return Ok(None);
+        }
+        let mut file = tempfile::NamedTempFile::new().map_err(|e| Fault::io("extract", e))?;
+        writeln!(file, "# Netscape HTTP Cookie File").map_err(|e| Fault::io("extract", e))?;
+        for c in cookies.iter().filter(|c| alive(c)) {
+            validate(site, c)?;
+            writeln!(
+                file,
+                "{}\t{}\t{}\tTRUE\t{}\t{}\t{}",
+                c.domain,
+                if c.domain.starts_with('.') {
+                    "TRUE"
+                } else {
+                    "FALSE"
+                },
+                c.path,
+                c.expires.unwrap_or(0.).max(0.) as u64,
+                c.name,
+                c.value
+            )
+            .map_err(|e| Fault::io("extract", e))?;
+        }
+        file.flush().map_err(|e| Fault::io("extract", e))?;
+        Ok(Some(file))
+    }
 }
 
 #[cfg(test)]

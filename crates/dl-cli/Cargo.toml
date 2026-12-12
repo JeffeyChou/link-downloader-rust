@@ -9,6 +9,14 @@ name = "dl"
 path = "src/main.rs"
 
 [dependencies]
+base64 = "0.22"
+futures-util.workspace = true
+sha2.workspace = true
+reqwest.workspace = true
+crossterm = "0.29"
+qrcode = { version = "0.14", default-features = false, features = ["image"] }
+image = {version="0.25",default-features=false, features=["png"]}
+tempfile.workspace = true
 dl-core = { path = "../dl-core" }
 clap.workspace = true
 serde_json.workspace = true
@@ -18,5 +26,6 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 serde.workspace = true
 uuid.workspace = true
 
-[dev-dependencies]
-tempfile.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true

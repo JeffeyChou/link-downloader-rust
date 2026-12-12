@@ -10,6 +10,24 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 GUARDS = {
+    'upstream_admit': (
+        [('active','u64'),('limit','u64')],
+        'active <= limit and not active == limit and limit <= 16'),
+    'bridge_read_bounds': (
+        [('start','u64'),('stop','u64'),('offset','u64'),('end','u64'),('size','u64')],
+        'start <= offset and offset <= end and end <= size and offset <= stop and stop <= size and stop - start <= 4194304'),
+    'quark_generation_reusable': (
+        [('identified','bool'),('same_subject','bool'),('same_grant','bool')],
+        '(identified and same_subject) or (not identified and same_grant)'),
+    'bridge_block_allowed': (
+        [('present','u64'),('total','u64'),('verified','bool')],
+        'present <= total and not present == total and (not present + 1 == total or verified)'),
+    'cloud_save_allowed': (
+        [('consent','bool'),('size','u64'),('cap','u64')],
+        'consent and not cap == 0 and size <= cap'),
+    'bounded_range_allowed': (
+        [('start','u64'),('next','u64'),('end','u64'),('limit','u64')],
+        'start <= next and not start == next and next <= end and next - start <= limit'),
     'chunk_allowed': (
         [('start','u64'),('done','u64'),('chunk','u64'),('cap','u64'),('end','u64'),('known','bool')],
         'done <= M - start and chunk <= M - start - done and start + done + chunk <= cap and (not known or start + done + chunk <= end)'),

@@ -1,3 +1,4 @@
+pub(crate) mod quark_accounts;
 use crate::model::{Fault, Probe, Segment, Source, Task};
 use fs2::FileExt;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -58,7 +59,7 @@ impl Store {
             .open(home.join("init.lock"))
             .map_err(|e| Fault::io("state", e))?;
         init.lock_exclusive().map_err(|e| Fault::io("state", e))?;
-        let conn = Connection::open(&path).map_err(db_error)?;
+        let mut conn = Connection::open(&path).map_err(db_error)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(db_error)?;
         let mode: String = conn
@@ -77,6 +78,7 @@ impl Store {
           CREATE INDEX IF NOT EXISTS job_status ON jobs(status);
           CREATE TABLE IF NOT EXISTS job_requests(key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, job_id TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS segments(task_id TEXT, idx INTEGER, start INTEGER, end INTEGER, done INTEGER, PRIMARY KEY(task_id,idx));").map_err(db_error)?;
+        quark_accounts::init(&mut conn)?;
         drop(init);
         Ok(Self {
             home: home.into(),
@@ -93,6 +95,25 @@ impl Store {
             )
             .map_err(db_error)?;
         Ok(())
+    }
+    /// Publish all selectable entries from one directory walk atomically.
+    pub fn put_documents<T: serde::Serialize>(&self, records: &[(String, T)]) -> Result<(), Fault> {
+        let mut conn = self.conn.lock().map_err(db_error)?;
+        let tx = conn.transaction().map_err(db_error)?;
+        {
+            let mut insert = tx
+                .prepare("INSERT INTO documents VALUES (?1,?2)")
+                .map_err(db_error)?;
+            for (key, value) in records {
+                insert
+                    .execute(params![
+                        key,
+                        serde_json::to_string(value).map_err(db_error)?
+                    ])
+                    .map_err(db_error)?;
+            }
+        }
+        tx.commit().map_err(db_error)
     }
     pub fn document<T: serde::de::DeserializeOwned>(&self, id: &str) -> Result<T, Fault> {
         let body: String = self
@@ -122,6 +143,28 @@ impl Store {
             "writer.lock",
             "Another operation is mutating this data directory",
         )
+    }
+    fn service_file(&self) -> Result<File, Fault> {
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.home.join("worker-service.lock"))
+            .map_err(|e| Fault::io("worker", e))
+    }
+    pub fn service_running(&self) -> Result<bool, Fault> {
+        let file = self.service_file()?;
+        match FileExt::try_lock_shared(&file) {
+            Ok(()) => Ok(false),
+            Err(e) if e.raw_os_error() == fs2::lock_contended_error().raw_os_error() => Ok(true),
+            Err(e) => Err(Fault::io("worker", e)),
+        }
+    }
+    pub fn service_lock(&self) -> Result<Guard, Fault> {
+        let file = self.service_file()?;
+        FileExt::lock_exclusive(&file).map_err(|e| Fault::io("worker", e))?;
+        Ok(Guard(file))
     }
     pub fn worker_lock(&self) -> Result<Guard, Fault> {
         self.named_lock("worker.lock", "Another worker owns this data directory")

@@ -34,7 +34,7 @@ pub(super) async fn resolve(
     let state = json_page::assignment(&page, "window.__INITIAL_STATE__", Site::Xiaohongshu)?;
     let note=state.get("note").and_then(|v|v.get("noteDetailMap")).and_then(|v|v.get(&id)).and_then(|v|v.get("note"))
         .filter(|v|v.is_object() && !v.as_object().unwrap().is_empty())
-        .ok_or_else(||site_fault("NOTE_UNAVAILABLE",Site::Xiaohongshu,"No selected note data: use a current complete share link including its share parameters; if the browser requires login, authorize account.login / account.import. The note may also be removed."))?;
+        .ok_or_else(||site_fault("NOTE_UNAVAILABLE",Site::Xiaohongshu,"No selected note data: use a current complete share link including its share parameters; if the browser requires login, run dl login xiaohongshu (or add --browser). The note may also be removed."))?;
     parse_note(note, &id)
 }
 fn parse_note(note: &Value, id: &str) -> Result<Resolved, Fault> {

@@ -102,7 +102,7 @@ fn quote(value: &str) -> String {
 }
 
 pub(crate) async fn inspect(
-    tools: &Tools,
+    engine: &crate::Engine,
     source: &Source,
     cancel: &CancellationToken,
 ) -> Result<(Probe, Recipe), Fault> {
@@ -133,7 +133,8 @@ pub(crate) async fn inspect(
             .map_err(|e| Fault::io("extract", e))?;
     }
     config.flush().map_err(|e| Fault::io("extract", e))?;
-    let args: Vec<OsString> = vec![
+    let cookies = engine.extractor_cookie_file(source)?;
+    let mut args: Vec<OsString> = vec![
         "--ignore-config".into(),
         "--config-locations".into(),
         config.path().into(),
@@ -148,8 +149,11 @@ pub(crate) async fn inspect(
         "--batch-file".into(),
         "-".into(),
     ];
+    if let Some(file) = &cookies {
+        args.extend(["--cookies".into(), file.path().into()]);
+    }
     let output = process::run(
-        tools.yt_dlp.as_os_str(),
+        engine.tools.yt_dlp.as_os_str(),
         &args,
         format!("{}\n", source.url).as_bytes(),
         cancel,
@@ -157,6 +161,32 @@ pub(crate) async fn inspect(
     )
     .await?;
     if !output.success {
+        let msg = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
+        if crate::sites::login_site(&source.url).is_some()
+            && [
+                "login required",
+                "sign in to confirm",
+                "log in to",
+                "login is required",
+                "requires authentication",
+                "use --cookies",
+            ]
+            .iter()
+            .any(|part| msg.contains(part))
+        {
+            return Err(Fault::new(
+                "AUTH_REQUIRED",
+                "extract",
+                "This site requests an authorized login",
+            ));
+        }
+        if cookies.is_some() {
+            return Err(Fault::new(
+                "EXTRACTOR_FAILED",
+                "extract",
+                "Extraction failed with the scoped login",
+            ));
+        }
         let mut secrets: Vec<&str> = source.headers.values().map(String::as_str).collect();
         secrets.push(&source.url);
         return Err(Fault::new(
@@ -173,7 +203,25 @@ pub(crate) async fn inspect(
             "yt-dlp returned invalid JSON",
         )
     })?;
-    parse(&value, source)
+    let (probe, mut recipe) = parse(&value, source)?;
+    if cookies.is_some() {
+        // The scoped cookie file is exclusively a metadata input. Strip
+        // extractor-returned private headers before persisting CDN requests.
+        for asset in recipe
+            .variants
+            .values_mut()
+            .flatten()
+            .chain(recipe.thumbnail.iter_mut())
+            .chain(recipe.entries.values_mut())
+        {
+            asset.headers.retain(|name, _| {
+                http::public_header(name)
+                    || name.eq_ignore_ascii_case("referer")
+                    || name.eq_ignore_ascii_case("origin")
+            });
+        }
+    }
+    Ok((probe, recipe))
 }
 pub(crate) fn parse(value: &Value, original: &Source) -> Result<(Probe, Recipe), Fault> {
     let title = http::safe_name(string(value, "title").unwrap_or("media"))?;
@@ -591,10 +639,12 @@ mod tests {
             yt_dlp: "deliberately-missing-extractor".into(),
             ffmpeg: "unused".into(),
         };
+        let home = tempfile::tempdir().unwrap();
+        let engine = crate::Engine::open_with_tools(home.path(), tools).unwrap();
         for name in ["Authorization", "COOKIE", "X-Api-Key", "Referer"] {
             let mut source = Source::url("https://example.test/page".into());
             source.headers.insert(name.into(), "private-value".into());
-            let error = inspect(&tools, &source, &CancellationToken::new())
+            let error = inspect(&engine, &source, &CancellationToken::new())
                 .await
                 .err()
                 .unwrap();

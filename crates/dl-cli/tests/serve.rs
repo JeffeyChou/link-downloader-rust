@@ -60,6 +60,28 @@ fn serve_requires_loopback_host_and_token() {
     let host = format!("127.0.0.1:{port}");
     let health = request(port, &host, None, "GET", "/v1/health", "");
     assert!(health.starts_with("HTTP/1.1 200"), "{health}");
+    let chooser = request(port, &host, None, "GET", "/v1/gopeed/login-window", "");
+    assert!(chooser.starts_with("HTTP/1.1 200") && chooser.contains("改用浏览器登录"));
+    assert!(
+        chooser
+            .to_lowercase()
+            .contains("referrer-policy: no-referrer")
+    );
+    assert!(!chooser.contains(&token));
+    for auth in [None, Some(token.as_str())] {
+        let response = request(
+            port,
+            &host,
+            auth,
+            "POST",
+            "/v1/gopeed/login-window",
+            r#"{"action":"browser"}"#,
+        );
+        assert!(
+            response.starts_with("HTTP/1.1 404"),
+            "Window action needs a distinct per-window capability"
+        );
+    }
     let body = r#"{"url":"not a url"}"#;
     let missing = request(port, &host, None, "POST", "/v1/gopeed/resolve", body);
     assert!(missing.starts_with("HTTP/1.1 401"), "{missing}");

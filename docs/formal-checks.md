@@ -5,7 +5,7 @@ not a claim of correctness based on how many examples pass. The downloader does
 not run a solver at runtime. The verification tools are developer requirements,
 never silently installed by `dl`.
 
-Run from the repository root with existing Z3, rustfmt and Python:
+Run from the repository root with existing Z3, rustc, rustfmt and Python:
 
 ```sh
 python3 verification/check.py
@@ -19,7 +19,7 @@ hashes. An old report is not evidence for changed sources: rerun the command.
 
 ## All-input transfer arithmetic and whole-file response guards
 
-`verification/predicates.py` defines a restricted expression language. Its two
+`verification/predicates.py` defines a restricted expression language. Its
 expressions generate both production Rust (`crates/dl-core/src/safety.rs`) and
 SMT bit-vector formulas. The checker rejects drift in the committed Rust output.
 Regeneration is an explicit developer action:
@@ -32,7 +32,7 @@ python3 verification/check.py
 
 Z3 checks every possible unsigned 64-bit parameter and Boolean flag, not a list
 of example sizes. Arithmetic specifications use widened 66-bit sums, so modular
-wraparound cannot masquerade as a valid small write. Six obligations establish:
+wraparound cannot masquerade as a valid small write. Twelve obligations establish:
 
 1. An admitted chunk does not overflow, exceed the content cap, or cross a known
    segment end.
@@ -46,6 +46,23 @@ wraparound cannot masquerade as a valid small write. Six obligations establish:
    byte count.
 6. That exception requires status 200, the first segment, a known size and a
    segment covering the whole resource.
+7. Every admitted Baidu request advances the offset, stays inside its original
+   segment and fits the per-request limit, including at the u64 boundary.
+8. The guard before either provider's cloud save requires explicit consent, a
+   positive content budget and a selected file size within that budget.
+9. A new bridge block can be committed only while the previous block count is below the total. Admitting the last missing block requires successful verification.
+10. Incompatible Quark identities cannot reuse a profile generation.
+11. The requested bridge byte slice fits inside the fetched block.
+12. Admitting another upstream read keeps the count within the configured limit and the absolute ceiling of 16.
+
+MEGA CTR starts at the already-checked absolute byte position. The transform
+operates on a mutable slice of the same length. Finalization repeats the MAC
+check after restart before linking the plaintext into place. The AES
+implementation, interpretation of provider keys, private database, filesystem
+ownership and provider API results lie outside the SMT proof. An independent
+OpenSSL vector and a loopback transfer with a corrupted payload exercise this
+boundary. Worker generation and service-lease identity are also outside the
+arithmetic proof.
 
 The production transfer calls these guards before writing chunks/accepting a
 whole response. The runner also checks those call sites structurally; that is a
@@ -79,5 +96,12 @@ Existing regressions remain, as required by project rules. They check
 implementation wiring, not substitutes for the formal claims.
 
 The finite control model of the former terminal workbench was removed together
-with the workbench (2026-12-09). The CLI is a thin, non-interactive front end over
-the same core operations; it adds no queue or confirmation state of its own.
+with the workbench (2026-12-09). The current cloud TUI keeps selection and confirmation in the frontend and submits to the same Rust queue.
+
+
+The bridge stores a bitmap-equivalent set of block indexes and their digests in private SQLite. One file lease serializes cache mutation. A new block is within the selected file, written and synced before its index is committed. For the last missing index the adapter completes the provider MAC/checksum first. An interrupted operation leaves the index missing. Releasing a completed cache preserves the verified block hashes for independent retries. The proof models the admission predicate; correctness of index construction, origin protocols, hash functions, OS locks, trusted local storage, and Gopeed writing the accepted bytes remain implementation assumptions. An out-of-order two-block regression exercises success, corruption, reopening state and post-release reads.
+
+The Quark profile generation guard reuses a generation only when both identified subjects agree, or when a comparable subject is unavailable and the primary login grant matches. Z3 exhausts these Boolean combinations. The invariant relies on trusted provider identity and atomic SQLite profile/cookie updates. Explicitly bound tasks refresh by generation; legacy Quark bindings must match the original private source grant to the migrated default. Tests switch profiles across database connections and remove/replace accounts.
+
+
+The upstream admission guard proves that granting one new request keeps the count within the current limit of at most 16. Lowering the limit drains existing reads without admitting additional ones. The bridge slice predicate proves the requested sub-slice fits its bounded block for all u64 offsets and sizes. A stripe lease spans the upstream read. Independent stripes can fetch concurrently, with cache mutation serialized under a second lease after reloading the committed bitmap. Final verification holds that lease even if the response consumer disconnects. The throughput estimator and OS scheduling are outside the proof.

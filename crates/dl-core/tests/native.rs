@@ -456,7 +456,12 @@ async fn budgets_and_html_are_explicit() {
     ] {
         let fixture = Fixture::new(mode, 4096, false);
         let dir = TempDir::new().unwrap();
-        let engine = Engine::open(dir.path().join("state")).unwrap();
+        // Exercise the missing-extractor path even if the host has yt-dlp.
+        let tools = dl_core::media::Tools {
+            yt_dlp: dir.path().join("absent-extractor"),
+            ..Default::default()
+        };
+        let engine = Engine::open_with_tools(dir.path().join("state"), tools).unwrap();
         let mut opts = options(&dir);
         opts.max_bytes = 1024;
         let fault = engine

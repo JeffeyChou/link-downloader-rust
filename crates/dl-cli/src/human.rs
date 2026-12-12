@@ -27,7 +27,7 @@ pub async fn download(
     let probe = engine.probe(Source::url(url), cancel.clone()).await?;
     if probe.content_type == COLLECTION {
         eprintln!(
-            "This link is a playlist/gallery with {} item(s) (choose with --files 0,2,…):",
+            "This collection has {} item(s). Choose files with --files 0,2,… or browse cloud folders with dl tui --url URL:",
             probe.entries.len()
         );
         for (n, entry) in probe.entries.iter().take(50).enumerate() {

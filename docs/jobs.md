@@ -14,6 +14,11 @@ printf '%s' '{"url":"https://example.org/file.zip","output":"./downloads"}' \
 ./dl worker                        # explicit foreground worker; stop with Ctrl-C
 ```
 
+A background worker can be started with `dl worker start`. Check it with
+`dl worker status` and request graceful cancellation with `dl worker stop`.
+The stop request names the running instance. An old request cannot stop a
+subsequent worker. The cloud TUI uses this same queue and worker.
+
 API operations: `job.submit {operation,input,request_key?}`, `job.get {id}`,
 `jobs {limit?}`, `job.cancel {id}`, `job.retry {id}`, `job.run {id}`,
 `jobs.recover {}`. `job.run` attempts only the selected queued job under the same

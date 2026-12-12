@@ -5,12 +5,12 @@
 这是独立的 Rust 仓库，从 downloader-cli 中提取自有 Rust 实现。旧 Go/Python 原型保留在原仓库，本仓库不包含、不调用它们。入口 `./dl` / `dl.cmd` 只执行 Rust 二进制。
 
 - 一个 Rust 核心负责来源、策略、任务、断点、错误和产物。
-- CLI、未来 Gopeed 扩展和外部 agent 消费相同公开接口。
+- CLI 与 SDK 使用同一套核心接口。Gopeed 扩展通过回环服务接入，原生任务由 Gopeed 管理。
 - 程序是 tool，不是 agent；没有模型调用、聊天、推理循环或自主安装工具。
 - `download(url)` 包含普通任务的完整业务流程。公开细粒度接口是给外部程序组合使用，不要求 agent 每次手工编排。
 - yt-dlp 已作为可选独立元数据解析程序接入，不导入旧 Python 模块。这个选择不等于“整个生态没有 Python”；使用该兼容路径仍涉及 yt-dlp 自身的运行时。
-- ffmpeg 保留为独立媒体处理组件；Gopeed 计划通过协议接入（尚未完成），不把旧 Go 核心嵌入 Rust。
-- 当前支持原生 HTTP(S)、可选 yt-dlp 解析后的 HTTP 媒体轨道、有限未加密 HLS、ffmpeg 无损合并、显式合集和共享预算批次。媒体边界见 [`media.md`](media.md)，没有宣称站点功能已与 link-downloader 2.7 对齐。
+- ffmpeg 保留为独立媒体处理组件；Gopeed 扩展的安装、配对和职责见 [Gopeed 指南](gopeed.md)。
+- 当前支持原生 HTTP(S)、可选 yt-dlp 解析后的 HTTP 媒体轨道、有限未加密 HLS、ffmpeg 无损合并、显式合集和共享预算批次。媒体边界见 [`media.md`](media.md)，网盘和账号见 [cloud.md](cloud.md)。
 
 ## 目录与构建
 
@@ -27,7 +27,7 @@ cargo build --locked -p dl-cli
 ./scripts/build-dl.sh
 ```
 
-本机验证工具链为 Rust 1.99.1。workspace 最低版本已提高至 1.89（锁定的 uuid 依赖要求 1.89），但尚未对该最低版本及所有目标平台做构建验证。首次 Cargo 构建会获取 Rust 依赖和编译 bundled SQLite。**执行原生 HTTP 下载不需要 Go、Python、yt-dlp 或 ffmpeg。**
+本机验证工具链为 Rust 1.99.1。workspace 最低版本为 1.95（锁定的 leaky-bucket 和 parking_lot 等依赖要求 1.95），但尚未对该最低版本及所有目标平台做构建验证。首次 Cargo 构建会获取 Rust 依赖和编译 bundled SQLite。**执行原生 HTTP 下载不需要 Go、Python、yt-dlp 或 ffmpeg。**
 
 ## 当前可运行的工具
 
@@ -119,20 +119,17 @@ SQLite 是 Rust 核心唯一业务状态库，不再同时维护 Go/Python 两�
 - JSON 操作是本地用户级入口，不是对公网开放的服务器，也不是安全沙箱。网络目标和凭据使用仍由外部宿主的用户授权约束。
 - 当前检查段范围、HTTP 验证器及最终本地 hash；没有源站 checksum 时，无法声称检测所有源站内容变化或此前部分文件的同长度篡改。
 
-## 下一阶段（尚未实现）
+## 当前范围和后续工作
 
-1. 已接入有限 HLS 和显式 HTTP 签名源刷新；DASH、加密/字节范围/直播 HLS、整份 HLS 列表刷新及压缩策略待补。
-2. 已接入核心预览缓存、显式批量选择与总预算；预览缓存回收待补。
-3. 逐个移植常用站点、图文、B站列表、网盘、Telegram、BT 适配器；不直接调用旧 CLI。
-4. 以公开协议实现 Gopeed 薄扩展，复用 GUI 勾选，不嵌入旧 Go 业务核心。
-5. API 文档、生成式参数 schema、SDK 示例和工作区生成已接入（见 `api.md`）；可选持久队列和显式 worker 已接入（见 `jobs.md`）；可分页的持久事件日志已接入，推送事件流和 HTTP 服务待补。
-6. 性能/断电/Windows/Linux 验证、源站校验、跨平台打包和许可审查。
+网盘、站点适配、BT、Gopeed、持久队列和脚本接口的实测范围及待验证项见 [STATUS.md](STATUS.md)。原生 HTTP 下载的静态分区与 Gopeed 私有网盘的自适应请求上限是两条不同的传输路径。
 
 ## 验证
 
 ```sh
+cargo fmt --all -- --check
+python3 verification/check.py
 cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets -- -D warnings
 ```
 
-离线 HTTP fixtures 覆盖：真正并行 Range、普通单连接、空文件、取消与重开状态库续传、ETag 变化拒绝、错误 Content-Range、已知/未知大小预算、HTML 提示需提取器、公共输出不泄漏 URL/认证，以及完成后重复恢复和本地变更检测。这些 fixtures 不替代平台验收；视频站点的样本实测另见 [sites.md](sites.md) 和 [media-site-acceptance.md](media-site-acceptance.md)，真实网盘尚未验收。
+离线 HTTP fixtures 覆盖：真正并行 Range、普通单连接、空文件、取消与重开状态库续传、ETag 变化拒绝、错误 Content-Range、已知/未知大小预算、HTML 提示需提取器、公共输出不泄漏 URL/认证，以及完成后重复恢复和本地变更检测。这些 fixtures 不替代平台验收；视频站点的样本实测另见 [sites.md](sites.md) 和 [media-site-acceptance.md](media-site-acceptance.md)。真实网盘验收见 [STATUS.md](STATUS.md)。

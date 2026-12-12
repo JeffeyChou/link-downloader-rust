@@ -114,6 +114,15 @@ pub(crate) async fn inspect(
     source: &Source,
     cancel: &CancellationToken,
 ) -> Result<Probe, Fault> {
+    inspect_with_headers(client, source, cancel)
+        .await
+        .map(|(probe, _)| probe)
+}
+pub(crate) async fn inspect_with_headers(
+    client: &Client,
+    source: &Source,
+    cancel: &CancellationToken,
+) -> Result<(Probe, header::HeaderMap), Fault> {
     let response = {
         let mut attempt = 0;
         loop {
@@ -181,18 +190,21 @@ pub(crate) async fn inspect(
             .to_string()
     });
     let name = safe_name(&raw_name)?;
-    Ok(Probe {
-        id: uuid::Uuid::new_v4().to_string(),
-        name,
-        size,
-        range,
-        content_type: content_type.clone(),
-        etag: text(response.headers(), header::ETAG).filter(|v| !v.starts_with("W/")),
-        last_modified: text(response.headers(), header::LAST_MODIFIED),
-        variants: vec![],
-        entries: vec![],
-        preview: content_type.starts_with("image/"),
-    })
+    Ok((
+        Probe {
+            id: uuid::Uuid::new_v4().to_string(),
+            name,
+            size,
+            range,
+            content_type: content_type.clone(),
+            etag: text(response.headers(), header::ETAG).filter(|v| !v.starts_with("W/")),
+            last_modified: text(response.headers(), header::LAST_MODIFIED),
+            variants: vec![],
+            entries: vec![],
+            preview: content_type.starts_with("image/"),
+        },
+        response.headers().clone(),
+    ))
 }
 pub(crate) fn text(headers: &header::HeaderMap, key: header::HeaderName) -> Option<String> {
     headers

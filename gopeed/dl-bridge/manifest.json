@@ -2,8 +2,13 @@
   "name": "dl-bridge",
   "author": "downloader-rust",
   "title": "dl bridge",
-  "description": "Resolve video-site, Telegram and gallery links with the local dl tool (dl serve); Gopeed downloads them, dl merges separate video/audio tracks.",
-  "version": "0.1.0",
+  "description": "Paste a video, gallery or cloud share into Gopeed. Rust handles site login, cloud resolution and verification.",
+  "version": "0.4.0",
+  "homepage": "https://github.com/JeffeyChou/link-downloader-rust",
+  "repository": {
+    "url": "https://github.com/JeffeyChou/link-downloader-rust",
+    "directory": "gopeed/dl-bridge"
+  },
   "scripts": [
     {
       "event": "onResolve",
@@ -29,7 +34,53 @@
           "*://rednote.com/*",
           "*://*.rednote.com/*",
           "*://weixin.qq.com/*",
-          "*://channels.weixin.qq.com/*"
+          "*://channels.weixin.qq.com/*",
+          "*://x.com/*/status/*",
+          "*://twitter.com/*/status/*",
+          "*://www.x.com/*/status/*",
+          "*://www.twitter.com/*/status/*",
+          "*://instagram.com/p/*",
+          "*://instagram.com/reel/*",
+          "*://instagram.com/tv/*",
+          "*://www.instagram.com/p/*",
+          "*://www.instagram.com/reel/*",
+          "*://www.instagram.com/tv/*",
+          "*://pan.baidu.com/*",
+          "*://yun.baidu.com/*",
+          "*://pan.quark.cn/*",
+          "*://*.share.123pan.cn/*",
+          "*://mega.nz/*",
+          "*://mega.co.nz/*",
+          "*://mega.io/*",
+          "*://www.mega.nz/*",
+          "*://www.mega.co.nz/*",
+          "*://www.mega.io/*",
+          "*://123pan.cn/s/*",
+          "*://123pan.com/s/*",
+          "*://123684.com/s/*",
+          "*://123865.com/s/*",
+          "*://123912.com/s/*",
+          "*://123592.com/s/*",
+          "*://www.123pan.cn/s/*",
+          "*://www.123pan.com/s/*",
+          "*://www.123684.com/s/*",
+          "*://www.123865.com/s/*",
+          "*://www.123912.com/s/*",
+          "*://www.123592.com/s/*",
+          "*://www.123pan.com/home*",
+          "*://www.123pan.cn/home*",
+          "*://www.123pan.cn/drive*",
+          "*://www.123pan.com/drive*"
+        ]
+      },
+      "entry": "index.js"
+    },
+    {
+      "event": "onStart",
+      "match": {
+        "labels": [
+          "dl_file",
+          "dl_video"
         ]
       },
       "entry": "index.js"
@@ -38,10 +89,34 @@
       "event": "onDone",
       "match": {
         "labels": [
-          "dl_merge"
+          "dl_file",
+          "dl_merge",
+          "dl_video",
+          "dl_track"
         ]
       },
       "entry": "index.js"
+    },
+    {
+      "event": "onError",
+      "match": {
+        "labels": [
+          "dl_file",
+          "dl_merge",
+          "dl_video",
+          "dl_track"
+        ]
+      },
+      "entry": "index.js"
+    },
+    {
+      "event": "onResolve",
+      "match": {
+        "urls": [
+          "*://*/*"
+        ]
+      },
+      "entry": "discover.js"
     }
   ],
   "settings": [
@@ -89,6 +164,64 @@
       "title": "Keep separate video/audio files after merging",
       "type": "boolean",
       "value": false
+    },
+    {
+      "name": "allow_cloud_save",
+      "title": "允许云端转存",
+      "description": "只对选中并开始下载的文件生效。夸克及 123 配额回退会保留副本并可能消耗本人配额。",
+      "type": "boolean",
+      "value": false
+    },
+    {
+      "name": "allow_unknown",
+      "title": "允许交给 Gopeed 下载大小未知的视频",
+      "description": "HLS 常常没有预报大小。Gopeed 负责实际传输，预解析时无法限制未知大小的最终字节数。",
+      "type": "boolean",
+      "value": true
+    },
+    {
+      "name": "login_mode",
+      "title": "登录方式",
+      "type": "string",
+      "value": "auto",
+      "options": [
+        {
+          "label": "提示选择扫码或浏览器登录",
+          "value": "auto"
+        },
+        {
+          "label": "直接打开独立浏览器",
+          "value": "browser"
+        }
+      ]
+    },
+    {
+      "name": "quark_account",
+      "title": "夸克账号别名",
+      "description": "留空跟随 dl account use。只影响新开始的文件；旧任务继续使用原账号。",
+      "type": "string",
+      "value": ""
+    },
+    {
+      "name": "cloud_connections",
+      "title": "网盘单文件并发",
+      "description": "0 自动测速调节，1–16 固定上限。百度保持单连接。",
+      "type": "number",
+      "value": 0
+    },
+    {
+      "name": "danmaku",
+      "type": "boolean",
+      "title": "B 站弹幕 ASS",
+      "description": "在可选文件中加入一份同名 ASS 弹幕。",
+      "value": false
+    },
+    {
+      "name": "clip",
+      "title": "仅下载视频片段",
+      "description": "例如 00:30-01:45，留空下载全片。",
+      "type": "string",
+      "value": ""
     }
   ]
 }

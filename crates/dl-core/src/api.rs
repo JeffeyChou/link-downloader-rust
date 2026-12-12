@@ -12,10 +12,10 @@ pub fn describe() -> Value {
      "operations":{
       "download":{"required":["url OR source"],"optional":["output","max_bytes","connections","allow_unknown","quality","variant"],"effect":"resolve, select, transfer, optional merge, verify and publish"},
       "probe":{"required":["url OR source"],"effect":"metadata probe; persists private source"},
-      "account.login":{"required":["site"],"effect":"return official login URL and instructions; never automatically open a browser"},
-      "account.status":{"required":["site"],"effect":"read redacted scoped-session metadata; does not claim the session is authenticated"},
-      "account.import":{"required":["site","cookies"],"effect":"atomically replace this site's private cookie snapshot; no global extractor headers"},
-      "account.clear":{"required":["site"],"effect":"logically remove the local cookie snapshot, not secure erasure or remote logout"},
+      "account.login":{"required":["site"],"optional":["account"],"effect":"return the QR and browser login commands for a local human, plus the official URL"},
+      "account.status":{"required":["site"],"optional":["account"],"effect":"read redacted scoped-session metadata; does not claim the session is authenticated"},
+      "account.import":{"required":["site","cookies"],"optional":["account"],"effect":"atomically replace this site's private cookie snapshot; no global extractor headers"},
+      "account.clear":{"required":["site"],"optional":["account"],"effect":"logically remove the local cookie snapshot, not secure erasure or remote logout"},
       "download_probe":{"required":["id"],"optional":["output","max_bytes","connections","allow_unknown","quality","variant"],"effect":"execute selected probe"},
       "expand":{"required":["id","entry"],"effect":"resolve one selected collection entry"},
       "probe.get":{"required":["id"],"effect":"read public metadata"},
@@ -31,7 +31,7 @@ pub fn describe() -> Value {
       "execute":{"required":["id"],"effect":"execute or resume same plan's bound task"},
       "source.register":{"alias_of":"probe"},
       "source.replace":{"required":["id","url OR source"],"effect":"verify and atomically replace an unfinished HTTP task source; no payload transfer"},
-      "source.refresh":{"required":["id"],"effect":"re-extract exact HTTP media variant and verify retained input validators; no payload transfer"},
+      "source.refresh":{"required":["id"],"effect":"re-resolve the bound cloud file or exact HTTP media variant and verify retained input validators; no cloud save or payload transfer"},
       "workspace.init":{"required":["path"],"effect":"create SDK/docs workspace; never overwrite or execute it"},
       "resume":{"required":["id"],"effect":"resume same task; revalidate origin and output"},
       "task":{"required":["id"],"effect":"read persisted snapshot"},
@@ -45,11 +45,20 @@ pub fn describe() -> Value {
       "tasks":{"effect":"list persisted snapshots"},"capabilities":{"effect":"discover actual compiled features"}
      },
      "source":{"url":"absolute HTTP(S) URL, magnet link, file:// .torrent path, or one supported site link inside share text","name":"optional filename","headers":"optional string map (private); dedicated sites use account.import instead"},
-     "schemas":{"source":schemars::schema_for!(Source),"options":schemars::schema_for!(crate::model::Options),"session_cookie":schemars::schema_for!(crate::sites::session::SessionCookie),"site":{"type":"string","enum":["douyin","xiaohongshu","wechat"]}},
+     "schemas":{"source":schemars::schema_for!(Source),"options":schemars::schema_for!(crate::model::Options),"session_cookie":schemars::schema_for!(crate::sites::session::SessionCookie),"site":{"type":"string","enum":["quark","baidu","123","bilibili","douyin","xiaohongshu","wechat","instagram","x","youtube"]}},
      "accounts":{"cookie_count":{"minimum":1,"maximum":200},"remote_login_validated":false,"docs":"docs/sites.md"},
      "not_an_agent":true
     });
     let additional = json!({
+    "media.discover":{"required":["url"],"effect":"Discover public media in HTML and embedded player data, returning a collection"},
+    "account.list":{"required":["site"],"effect":"list local Quark aliases, active selection and last checked membership"},
+    "account.use":{"required":["site","account"],"effect":"switch Quark account for new resolutions"},
+    "account.check":{"required":["site"],"optional":["account"],"effect":"check the selected provider session and membership on supported sites"},
+
+      "pan.folder":{"required":["share"],"optional":["include","exclude","dry_run","plan_only","allow_save","destination","options"],"effect":"explicit recursive selection with paths and shared budget; dry_run only lists"},
+      "pan.list":{"required":["url"],"optional":["password","parent"],"effect":"list one share directory"},
+      "pan.resolve":{"required":["share","file_id"],"optional":["allow_save","destination","options"],"effect":"resolve one file and return a private probe binding for plan or job.submit download_probe; may retain a cloud copy only with allow_save"},
+      "pan.download":{"required":["share","file_id"],"optional":["allow_save","destination","options"],"effect":"resolve a selected file into a native task; Quark requires allow_save"},
     "job.run":{"required":["id"],"effect":"explicitly run only this queued job under the shared worker lease"},
     "jobs.recover":{"effect":"mark abandoned running jobs interrupted after acquiring worker lease; never execute jobs"}
     });
@@ -97,11 +106,83 @@ pub async fn call(
         .cloned()
         .ok_or_else(|| input_error("Input must be an object"))?;
     match operation {
-        "account.login" | "account.status" | "account.import" | "account.clear" => {
+        "media.discover" => {
+            let source = source_from(&mut object)?;
+            empty(object)?;
+            Ok(json!(engine.discover_media(&source, cancel).await?))
+        }
+        "pan.folder" => {
+            engine
+                .pan_folder(
+                    serde_json::from_value(input)
+                        .map_err(|_| input_error("Invalid folder request"))?,
+                    cancel,
+                )
+                .await
+        }
+        "pan.resolve" => Ok(json!(
+            engine
+                .pan_resolve(
+                    &serde_json::from_value(input)
+                        .map_err(|_| input_error("Invalid share resolution request"))?,
+                    cancel
+                )
+                .await?
+        )),
+        "pan.list" => Ok(json!(
+            engine
+                .pan_list(
+                    serde_json::from_value(input)
+                        .map_err(|_| input_error("Invalid share request"))?,
+                    cancel
+                )
+                .await?
+        )),
+        "pan.download" => Ok(json!(
+            engine
+                .pan_download(
+                    serde_json::from_value(input)
+                        .map_err(|_| input_error("Invalid share download request"))?,
+                    cancel
+                )
+                .await?
+        )),
+        "account.login" | "account.status" | "account.import" | "account.clear"
+        | "account.check" | "account.list" | "account.use" => {
             let site = object
                 .remove("site")
                 .and_then(|v| v.as_str().map(str::to_owned))
                 .ok_or_else(|| input_error("site is required"))?;
+            let alias = object
+                .remove("account")
+                .map(|v| {
+                    v.as_str()
+                        .map(str::to_owned)
+                        .ok_or_else(|| input_error("account must be a local alias"))
+                })
+                .transpose()?;
+            let engine = engine.scoped_account(&site, alias.as_deref())?;
+            if matches!(operation, "account.list" | "account.use" | "account.check") {
+                empty(object)?;
+                if operation == "account.check" {
+                    return engine.check_account(&site, &cancel).await;
+                }
+                if site != "quark" {
+                    return Err(input_error(
+                        "Named accounts and remote membership checks are supported for quark",
+                    ));
+                }
+                return match operation {
+                    "account.list" if alias.is_none() => engine.quark_accounts(),
+
+                    "account.use" => engine.use_quark_account(
+                        alias
+                            .as_deref()
+                            .ok_or_else(|| input_error("account alias is required"))?,
+                    ),
+                    _ => Err(input_error("account.list takes only site")),
+                };
+            }
             if operation == "account.import" {
                 let cookies = serde_json::from_value(
                     object

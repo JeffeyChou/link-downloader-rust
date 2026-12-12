@@ -1,8 +1,12 @@
 //! One Rust state owner and native transfer engine. No Go/Python business modules,
 //! model calls or autonomous agent loop. Frontends compose these public operations.
 pub mod api;
+pub mod auth;
 pub mod batch;
+pub mod browser;
 mod collection;
+mod danmaku;
+mod discover;
 pub mod events;
 pub mod handoff;
 mod hls;
@@ -11,6 +15,8 @@ pub mod jobs;
 pub mod media;
 mod media_task;
 pub mod model;
+pub mod pan;
+pub mod passport;
 pub mod planning;
 pub mod preview;
 mod process;
@@ -21,6 +27,7 @@ pub mod sites;
 mod store;
 mod torrent;
 mod transfer;
+pub mod video;
 mod workspace;
 
 use model::{Artifact, Fault, Options, Probe, Segment, Source, Status, Task};
@@ -33,7 +40,10 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 pub use torrent::TorrentConfig;
 
+#[derive(Clone)]
 pub struct Engine {
+    limits: pan::concurrency::Limits,
+    quark_selector: store::quark_accounts::Selector,
     store: store::Store,
     client: http::Client,
     tools: media::Tools,
@@ -45,6 +55,8 @@ impl Engine {
     }
     pub fn open_with_tools(home: impl AsRef<Path>, tools: media::Tools) -> Result<Self, Fault> {
         Ok(Self {
+            limits: Default::default(),
+            quark_selector: Default::default(),
             store: store::Store::open(home.as_ref())?,
             client: http::client()?,
             tools,
@@ -66,8 +78,16 @@ impl Engine {
             self.store.put_probe(&probe, source)?;
             return Ok(probe);
         }
+        if let Some(probe) = self.inspect_cloud(source, cancel).await? {
+            return Ok(probe);
+        }
         if let Some(site) = sites::classify(&source.url)? {
             return self.inspect_site(site, source, cancel).await;
+        }
+        match self.bili_collection(source, cancel).await {
+            Ok(Some(probe)) => return Ok(probe),
+            Err(e) if matches!(e.code.as_str(), "AUTH_REQUIRED" | "CANCELLED") => return Err(e),
+            _ => {}
         }
         let probe = match http::inspect(&self.client, source, cancel).await {
             Ok(probe) if probe.content_type.starts_with(torrent::CONTENT_TYPE) => {
@@ -77,7 +97,7 @@ impl Engine {
             Ok(probe) => probe,
             Err(fault) if fault.code == "NEEDS_EXTRACTOR" => {
                 let (probe, recipe) =
-                    media::inspect(&self.tools, source, cancel)
+                    media::inspect(self, source, cancel)
                         .await
                         .map_err(|mut error| {
                             if error.code == "DEPENDENCY_MISSING" {
@@ -108,6 +128,7 @@ impl Engine {
         options.validate()?;
         let _guard = self.store.lock()?;
         let probe = self.inspect(&source, &cancel).await?;
+        let (_, source) = self.store.probe(&probe.id)?;
         self.start(probe, source, options, cancel).await
     }
     /// Consume a saved probe, e.g. one selected by an external script.
@@ -206,7 +227,7 @@ impl Engine {
         };
         let segments = split(
             probe.size,
-            if probe.range {
+            if probe.range && probe.content_type != pan::baidu::TYPE {
                 task.options.connections
             } else {
                 1
@@ -221,6 +242,9 @@ impl Engine {
         entry: &str,
         cancel: CancellationToken,
     ) -> Result<Probe, Fault> {
+        if let Some(probe) = self.expand_cloud(id, entry, &cancel).await? {
+            return Ok(probe);
+        }
         let recipe: media::Recipe = self.store.document(&format!("media:{id}"))?;
         let source = recipe.entries.get(entry).ok_or_else(|| {
             Fault::new(
@@ -289,7 +313,18 @@ impl Engine {
         if matches!(task.status, Status::Finalizing) {
             return self.finalize(task).await;
         }
-        let fresh = http::inspect(&self.client, &source, &cancel).await?;
+        let mut source = source;
+        let fresh = match http::inspect(&self.client, &source, &cancel).await {
+            Ok(fresh) => fresh,
+            Err(e) if matches!(e.code.as_str(), "AUTH_REQUIRED" | "SOURCE_UNAVAILABLE") => {
+                source = self
+                    .renew_cloud_source(&probe, &source, &cancel)
+                    .await?
+                    .ok_or(e)?;
+                probe.clone()
+            }
+            Err(e) => return Err(e),
+        };
         if self
             .store
             .segments(&task.id)?
@@ -406,6 +441,7 @@ impl Engine {
             client: self.client.clone(),
             store: self.store.clone(),
             task_id: task.id.clone(),
+            mega_key: self.mega_key(&probe)?,
             source,
             probe,
             partial,
@@ -427,6 +463,11 @@ impl Engine {
             fault
         })
     }
+    fn mega_key(&self, probe: &Probe) -> Result<Option<[u8; 32]>, Fault> {
+        (probe.content_type == pan::mega::TYPE)
+            .then(|| self.store.document(&format!("mega:{}", probe.id)))
+            .transpose()
+    }
     async fn publish(&self, mut task: Task) -> Result<Task, Fault> {
         let partial = partial_path(&task);
         let (size, digest) = hash(&partial).await?;
@@ -437,11 +478,31 @@ impl Engine {
                 "Completed file exceeds budget",
             ));
         }
+        let (probe, _) = self.store.probe(&task.probe_id)?;
+        let verification = if let Some(key) = self.mega_key(&probe)? {
+            let path = partial.clone();
+            tokio::task::spawn_blocking(move || pan::mega::verify(&path, key))
+                .await
+                .map_err(|_| {
+                    Fault::new("WORKER_FAILED", "verify", "MEGA verification worker failed")
+                })??;
+            "mega-mac; local-sha256"
+        } else if let Some(checksum) = self
+            .store
+            .optional_document::<pan::checksum::Checksum>(&format!("cloud-checksum:{}", probe.id))?
+        {
+            let path = partial.clone();
+            tokio::task::spawn_blocking(move || checksum.verify(&path))
+                .await
+                .map_err(|_| Fault::new("WORKER_FAILED", "verify", "Checksum worker failed"))??
+        } else {
+            "local-sha256; no origin checksum supplied"
+        };
         let artifact = Artifact {
             path: task.path.clone(),
             size,
             sha256: digest.clone(),
-            verification: "local-sha256; no origin checksum supplied".into(),
+            verification: verification.into(),
         };
         // Persist expected artifact before publishing. A crash after linking can
         // be recovered only if final output still matches these bytes.
@@ -586,17 +647,20 @@ pub fn capabilities() -> serde_json::Value {
      "native":["http","https","parallel_ranges","sqlite_checkpoints","source_validators","sha256","structured_errors","finite_unencrypted_hls","explicit_verified_source_refresh","durable_jobs","explicit_worker","event_journal","bittorrent"],
      "external_processes_required":[],
      "bittorrent":{"library":"librqbit 9.1.0","sources":["magnet","http_torrent_file","local_torrent_file"],"file_selection":"options.files","piece_verification":"sha1_by_librqbit","dht":true,"trackers":true,"inbound_listener":false,"seed_after_completion":false,"docs":"docs/torrent.md"},
-     "gopeed":{"bridge":"dl serve (127.0.0.1, bearer token)","extension":"gopeed/dl-bridge","resolve":"direct HTTP files with public headers","merge":"dl merges separate video/audio after Gopeed finishes both","verified":"Gopeed 1.9.3 macOS, 2026-12-09","docs":"docs/gopeed.md"},
+     "gopeed":{"bridge":"dl gopeed setup","version":"2.0","extension":"gopeed/dl-bridge","media":["http","public_hls","galleries","youtube_playlist","bilibili_favorites","bilibili_parts","danmaku_ass","clip","page_discovery"],"private_cloud_concurrency":{"auto":[1,16],"fixed":[1,16],"baidu":1},"paste_size_cap":null,"personal_drive":["quark","baidu","123"],"cloud_shares":["baidu","quark","123","mega"],"cloud_browse":"Gopeed file selection tree","login":"local QR viewer or isolated browser","cloud_verification":"before releasing the last missing block","magnet":"native Gopeed","docs":"docs/gopeed.md"},
      "optional":{"yt-dlp":"metadata, bounded collections and direct HTTP media tracks","ffmpeg":"stream-copy merge; no re-encoding"},
-     "not_yet_connected":["DASH, encrypted/byterange/live HLS","cloud drives","Telegram login/MTProto (private chats, documents, large media)","BitTorrent seeding/inbound peers","HLS/DASH, playlists and cookie-scoped sources via Gopeed"],
+     "not_yet_connected":["DASH, encrypted/byterange/live HLS","Telegram login/MTProto (private chats, documents, large media)","BitTorrent seeding/inbound peers","DASH fragments, account-wide MEGA browsing and resume of dynamically muxed playlist streams"],
+     "cloud_drives":{"providers":["baidu","quark","123","mega"],"directory_listing":true,"file_selection":"pan.download","quark_retained_copy_requires_consent":true,"mega_verification":"mandatory MAC","docs":"docs/cloud.md"},
      "site_adapters":{
+        "instagram":{"backend":"native","media":["photo","video","carousel"],"login":"scoped_browser","verification_scope":"one public carousel via Gopeed"},
+        "x":{"backend":"native public embed; optional gallery-dl fallback","media":["photo","video","gallery"],"verification_scope":"one public multi-photo post via Gopeed"},
         "douyin":{"backend":"native","state":"experimental","media":["video","gallery","live_photo","music"],"anonymous_first":true,"download_verified":true,"verified_media":["video"],"verification_scope":"one work, anonymous mobile and anonymous-guest desktop formats"},
         "xiaohongshu":{"backend":"native","state":"experimental","media":["video","gallery","live_photo"],"full_share_parameters":true,"download_verified":true,"verified_media":["video","gallery"],"verification_scope":"one video, one image note, three of nine images in another note"},
         "telegram":{"backend":"native","state":"experimental","media":["photo","video","album"],"account":"none","public_posts_only":true,"download_verified":true,"verified_media":["photo","video","album"],"verification_scope":"public posts of @telegram and @durov, 2026-12-09","docs":"docs/sites.md"},
         "wechat":{"backend":"native","state":"experimental","media":["unencrypted_video"],"account":"yuanbao","download_verified":true,"verified_media":["unencrypted_video"],"verification_scope":"one authorized sample, explicit and default-balanced flows"}
      },
      "site_verification":{"date":"2026-12-09","scope":"sample_only","results":"docs/native-site-results.json"},
-     "accounts":{"storage":"private_sqlite","scope":"provider_domains","login":"external_browser_then_explicit_cookie_import","embedded_qr":false,"status_validates_remote_login":false},
+     "accounts":{"storage":"private_sqlite","scope":"provider_domains","login":"terminal_qr","browser_fallback":"isolated_chromium","embedded_qr":true,"direct_qr":["baidu","quark","123","bilibili"],"chromium_qr":["douyin","xiaohongshu","wechat"],"browser_only":["x","instagram","youtube"],"status_validates_remote_login":false},
      "agent":false,"default_max_bytes":model::DEFAULT_BUDGET,
      "formal_checks":{"scope":["u64_transfer_guards"],"whole_program_proof":false,"docs":"docs/formal-checks.md"},
      "preview":{"formats":["png","jpeg","gif","webp"],"max_encoded_bytes":8388608,"max_dimension":8192},

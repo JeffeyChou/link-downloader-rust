@@ -36,7 +36,21 @@ pub struct HandoffFile {
     pub name: String,
     pub size: Option<u64>,
     pub url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub playlist: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refresh: Option<String>,
     pub headers: BTreeMap<String, String>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct TrackBinding {
+    page: Source,
+    variant: String,
+    index: usize,
+    tracks: usize,
+    previous: Source,
+    identity: crate::model::Probe,
 }
 
 /// Private merge plan, keyed by an unguessable ID.
@@ -100,8 +114,32 @@ fn file(
         name: http::safe_name(&name)?,
         size,
         url: source.url.clone(),
+        playlist: None,
+        refresh: None,
         headers: exportable(source)?,
     })
+}
+
+// Gopeed 2.0 truncates resource filenames to 100 UTF-8 bytes. Reserve
+// the entire track suffix before handing off and storing the merge plan.
+fn media_name(title: &str, suffix: &str) -> Result<String, Fault> {
+    let room = 100usize
+        .checked_sub(suffix.len())
+        .filter(|room| *room > 0)
+        .ok_or_else(|| fault("INVALID_NAME", "Media suffix is too long for Gopeed"))?;
+    let mut end = title.len().min(room);
+    while !title.is_char_boundary(end) {
+        end -= 1;
+    }
+    http::safe_name(&format!("{}{suffix}", &title[..end]))
+}
+
+fn prepare_track_headers(page: &Source, hls: bool, track: &mut HandoffFile) {
+    // Gopeed's HTTP resolver reuses its first GET, then assigns its own
+    // ranges to workers. Some Bilibili CDNs reject the initial full GET.
+    if !hls && crate::sites::login_site(&page.url) == Some("bilibili") {
+        track.headers.insert("Range".into(), "bytes=0-0".into());
+    }
 }
 
 impl Engine {
@@ -114,8 +152,28 @@ impl Engine {
         cancel: CancellationToken,
     ) -> Result<Handoff, Fault> {
         options.validate()?;
-        let probe = self.probe(source, cancel).await?;
+        let probe = self.probe(source, cancel.clone()).await?;
+        self.handoff_probe(probe, options, remove_parts, cancel)
+            .await
+    }
+    pub async fn handoff_probe(
+        &self,
+        probe: crate::model::Probe,
+        options: Options,
+        remove_parts: bool,
+        cancel: CancellationToken,
+    ) -> Result<Handoff, Fault> {
+        options.validate()?;
         let (_, origin) = self.store.probe(&probe.id)?;
+        if matches!(
+            probe.content_type.as_str(),
+            crate::pan::mega::TYPE | crate::pan::baidu::TYPE
+        ) {
+            return Err(fault(
+                "UNSUPPORTED_TRANSPORT",
+                "Download this cloud share with dl to apply provider transfer checks",
+            ));
+        }
         if probe.content_type == torrent::CONTENT_TYPE {
             return Err(fault(
                 "UNSUPPORTED_TRANSPORT",
@@ -123,6 +181,16 @@ impl Engine {
             ));
         }
         if probe.content_type == COLLECTION {
+            if crate::sites::input_url(&origin.url)
+                .ok()
+                .and_then(|u| u.host_str().map(crate::pan::is_cloud_host))
+                == Some(true)
+            {
+                return Err(fault(
+                    "SELECTION_REQUIRED",
+                    "Select cloud files with dl pan list and pan download",
+                ));
+            }
             let recipe: media::Recipe = self.store.document(&format!("media:{}", probe.id))?;
             let mut files = Vec::new();
             for entry in &probe.entries {
@@ -161,43 +229,94 @@ impl Engine {
                 notes: vec![],
             });
         }
-        // Media: the front end can only fetch plain HTTP(S) tracks.
-        let mut native = probe.clone();
-        native.variants.retain(|v| v.native_http);
-        if native.variants.is_empty() {
-            return Err(fault(
-                "UNSUPPORTED_TRANSPORT",
-                "Only streaming (HLS) formats are offered; download this link with dl directly",
-            ));
-        }
-        let selected = media::select(&native, &options)?;
+        let selected = media::select(&probe, &options)?.clone();
         let recipe: media::Recipe = self.store.document(&format!("media:{}", probe.id))?;
         let inputs = recipe
             .variants
             .get(&selected.id)
             .filter(|inputs| !inputs.is_empty() && inputs.len() <= 2)
             .ok_or_else(|| fault("STATE_ERROR", "Selected format has no usable tracks"))?;
-        let output = format!("{}.{}", probe.name, selected.extension);
-        if inputs.len() == 1 {
-            return Ok(Handoff {
-                name: probe.name.clone(),
-                files: vec![file(&self.client, &inputs[0], output, selected.size)?],
-                merge: None,
-                notes: vec![selected.label.clone()],
-            });
+        let mut inputs = inputs.clone();
+        if selected.native_http {
+            self.choose_cdn(&origin, &mut inputs, &cancel).await;
         }
+        let output = media_name(&probe.name, &format!(".{}", selected.extension))?;
         let mut files = Vec::new();
         let mut parts = Vec::new();
         for (index, input) in inputs.iter().enumerate() {
-            let extension = input
-                .name
-                .as_deref()
-                .and_then(|n| n.rsplit_once('.'))
-                .map_or("bin", |(_, e)| e);
-            let name = format!("{}.track{index}.{extension}", probe.name);
-            // Per-track sizes are not tracked separately; the merge checks files.
-            files.push(file(&self.client, input, name.clone(), None)?);
-            parts.push((http::safe_name(&name)?, None));
+            let proto = recipe
+                .protocols
+                .get(&selected.id)
+                .and_then(|v| v.get(index))
+                .map(String::as_str);
+            let hls = matches!(proto, Some("m3u8" | "m3u8_native"));
+            exportable(input)?;
+            let ext = if hls {
+                self.handoff_hls_extension(input, index, &cancel).await?
+            } else {
+                input
+                    .name
+                    .as_deref()
+                    .and_then(|n| n.rsplit_once('.'))
+                    .map_or("bin", |(_, ext)| ext)
+            };
+            let name = if inputs.len() == 1 {
+                if hls {
+                    media_name(&probe.name, &format!(".{ext}"))?
+                } else {
+                    output.clone()
+                }
+            } else {
+                media_name(&probe.name, &format!(".track{index}.{ext}"))?
+            };
+            let size = if inputs.len() == 1 {
+                selected.size
+            } else {
+                None
+            };
+            let mut f = file(&self.client, input, name.clone(), size)?;
+            prepare_track_headers(&origin, hls, &mut f);
+            if hls
+                && !reqwest::Url::parse(&input.url)
+                    .is_ok_and(|u| u.path().to_ascii_lowercase().ends_with(".m3u8"))
+            {
+                let id = uuid::Uuid::new_v4().to_string();
+                self.store
+                    .put_document(&format!("gopeed-playlist:{id}"), &input.url)?;
+                f.playlist = Some(id);
+            }
+            if !hls
+                && reqwest::Url::parse(&input.url).is_ok_and(|u| u.query().is_some())
+                && let Ok(Ok(identity)) = tokio::time::timeout(
+                    std::time::Duration::from_secs(4),
+                    http::inspect(&self.client, input, &cancel),
+                )
+                .await
+            {
+                let id = uuid::Uuid::new_v4().to_string();
+                self.store.put_document(
+                    &format!("gopeed-track:{id}"),
+                    &TrackBinding {
+                        page: origin.clone(),
+                        variant: selected.id.clone(),
+                        index,
+                        tracks: inputs.len(),
+                        previous: input.clone(),
+                        identity,
+                    },
+                )?;
+                f.refresh = Some(id);
+            }
+            parts.push((f.name.clone(), size));
+            files.push(f);
+        }
+        if files.len() == 1 {
+            return Ok(Handoff {
+                name: probe.name,
+                files,
+                merge: None,
+                notes: vec![selected.label.clone()],
+            });
         }
         let id = uuid::Uuid::new_v4().to_string();
         self.store.put_document(
@@ -222,6 +341,86 @@ impl Engine {
         })
     }
 
+    /// A start failure can be re-extracted once. Retained bytes also
+    /// require an unchanged strong validator and stable origin/resource.
+    pub async fn renew_track(
+        &self,
+        id: &str,
+        retained: bool,
+        cancel: &CancellationToken,
+    ) -> Result<HandoffFile, Fault> {
+        if uuid::Uuid::parse_str(id).is_err() {
+            return Err(fault("NOT_FOUND", "Unknown media track"));
+        }
+        let binding: TrackBinding = self.store.document(&format!("gopeed-track:{id}"))?;
+        let probe = self.probe(binding.page.clone(), cancel.clone()).await?;
+        let recipe: media::Recipe = self.store.document(&format!("media:{}", probe.id))?;
+        let changed = || {
+            fault(
+                "SOURCE_CHANGED",
+                "Selected format or track identity has changed",
+            )
+        };
+        let source = recipe
+            .variants
+            .get(&binding.variant)
+            .filter(|v| v.len() == binding.tracks)
+            .and_then(|v| v.get(binding.index))
+            .ok_or_else(changed)?;
+        if !probe
+            .variants
+            .iter()
+            .any(|v| v.id == binding.variant && v.native_http)
+        {
+            return Err(changed());
+        }
+        let mut f = file(
+            &self.client,
+            source,
+            binding.identity.name.clone(),
+            binding.identity.size,
+        )?;
+        prepare_track_headers(&binding.page, false, &mut f);
+        let fresh = http::inspect(&self.client, source, cancel).await?;
+        if retained {
+            if binding.identity.etag.is_none() {
+                return Err(fault(
+                    "SOURCE_UNVERIFIABLE",
+                    "Cannot append after media expiry without a strong ETag",
+                ));
+            }
+            crate::refresh::same_location(&binding.previous, source)?;
+        }
+        crate::check_source(&binding.identity, &fresh)?;
+        Ok(f)
+    }
+    pub fn gopeed_playlist(&self, id: &str) -> Result<String, Fault> {
+        if uuid::Uuid::parse_str(id).is_err() {
+            return Err(fault("NOT_FOUND", "Unknown playlist"));
+        }
+        self.store
+            .optional_document(&format!("gopeed-playlist:{id}"))?
+            .ok_or_else(|| fault("NOT_FOUND", "Unknown playlist"))
+    }
+
+    pub fn record_bridge_result(
+        &self,
+        kind: &str,
+        state: &str,
+        code: Option<&str>,
+    ) -> Result<(), Fault> {
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        self.store.put_document(
+            "gopeed-last-result",
+            &serde_json::json!({"operation":kind,"state":state,"code":code,"unix_time":at}),
+        )
+    }
+    pub fn last_bridge_result(&self) -> Result<Option<serde_json::Value>, Fault> {
+        self.store.optional_document("gopeed-last-result")
+    }
     /// Record that the front end finished one part; merge once all are present.
     pub async fn handoff_part_done(
         &self,
@@ -327,6 +526,38 @@ fn stem(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn gopeed_preserves_long_track_names_and_bootstraps_only_bilibili_http() {
+        let title = "中文标题".repeat(13);
+        for (index, ext) in [(0, "mp4"), (1, "m4a")] {
+            let suffix = format!(".track{index}.{ext}");
+            let name = media_name(&title, &suffix).unwrap();
+            assert!(name.len() <= 100);
+            assert!(name.ends_with(&suffix));
+            assert!(title.starts_with(name.trim_end_matches(&suffix)));
+        }
+        for (page, hls, expected) in [
+            ("https://www.bilibili.com/video/BV1test", false, true),
+            ("https://b23.tv/test", false, true),
+            ("https://www.bilibili.com/video/BV1test", true, false),
+            ("https://www.youtube.com/watch?v=test", false, false),
+        ] {
+            let mut track = HandoffFile {
+                name: "clip.mp4".into(),
+                url: "https://cdn.example/clip".into(),
+                size: None,
+                playlist: None,
+                refresh: None,
+                headers: BTreeMap::from([("Referer".into(), page.into())]),
+            };
+            prepare_track_headers(&Source::url(page.into()), hls, &mut track);
+            assert_eq!(
+                track.headers.get("Range").map(String::as_str),
+                expected.then_some("bytes=0-0")
+            );
+            assert_eq!(track.headers["Referer"], page);
+        }
+    }
     #[test]
     fn only_public_headers_leave_dl() {
         let mut source = Source::url("https://cdn.example/v.mp4".into());

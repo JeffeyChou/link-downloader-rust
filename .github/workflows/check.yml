@@ -15,7 +15,7 @@ jobs:
           - os: windows-latest
             rust: stable
           - os: ubuntu-latest
-            rust: 1.89.0
+            rust: 1.95.0
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -35,6 +35,12 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo build --locked -p dl-cli
       - run: python -m unittest discover -s tests -v
+      - name: Check and package the public Gopeed extension
+        if: matrix.os == 'ubuntu-latest' && matrix.rust == 'stable'
+        run: |
+          node --check gopeed/dl-bridge/index.js
+          node --check gopeed/dl-bridge/discover.js
+          python scripts/package-extension.py
   formal:
     runs-on: ubuntu-latest
     steps:

@@ -164,6 +164,24 @@ fn parse(text: &str, parent: &Source, stream: usize) -> Result<Playlist, Fault> 
     })
 }
 impl Engine {
+    pub(crate) async fn handoff_hls_extension(
+        &self,
+        source: &Source,
+        index: usize,
+        cancel: &CancellationToken,
+    ) -> Result<&'static str, Fault> {
+        Ok(
+            if self
+                .hls_manifest(source, index, cancel)
+                .await?
+                .fragmented_mp4
+            {
+                "mp4"
+            } else {
+                "ts"
+            },
+        )
+    }
     async fn hls_manifest(
         &self,
         source: &Source,

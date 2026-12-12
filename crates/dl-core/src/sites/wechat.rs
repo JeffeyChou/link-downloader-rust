@@ -68,7 +68,7 @@ pub(super) async fn resolve(
         return Err(site_fault(
             "AUTH_REQUIRED",
             Site::Wechat,
-            "Authorize a Yuanbao web session: account.login {site:wechat}, scan its QR in the browser, then account.import; no old session is read automatically",
+            "Run dl login wechat and scan the Yuanbao QR; use dl login wechat --browser for interactive login",
         ));
     }
     // Deterministic URL parser API, not a model/chat endpoint.

@@ -15,8 +15,16 @@ Dedicated site routes and account boundaries are documented in [sites.md](sites.
 | Operation | Input | Result / effect |
 | --- | --- | --- |
 | download | url OR source + options | Complete ordinary download, or structured failure |
+| media.discover | url | Explicit public HTML and rendered-page discovery. Returns a saved collection with file choices. |
 | probe / source.register | url OR source | Public metadata; source and credentials remain private |
-| account.login / account.status | site | Official login URL/instructions and cookie counts; no automatic browser or remote-auth claim |
+| pan.list | url, optional password and parent | List one cloud share directory |
+| pan.folder | share, optional include, exclude, dry_run, plan_only, allow_save, destination, options | Recursively select files and preserve relative paths under one batch budget |
+| pan.resolve / pan.download | share, file_id, optional allow_save, destination, options | Resolve a file into a saved probe or complete its native task. See [cloud guide](cloud.md) |
+| source.refresh | id | Refresh a bound cloud file or a selected HTTP media variant |
+| source.replace | id, source | Validate a replacement URL for an unfinished HTTP task |
+| account.list / account.use | site, account for use | List Quark profiles or select one for new tasks |
+| account.check | site, optional account | Verify a supported login and request membership details |
+| account.login / account.status | site, optional Quark account | Terminal QR/browser commands, official URL and redacted local state |
 | account.import | site, cookies | Atomically replace a provider-scoped cookie snapshot |
 | account.clear | site | Logical local cookie removal, not remote logout or secure erasure |
 | expand | id (collection probe), entry | Probe one selected child, never all implicitly |
@@ -93,7 +101,11 @@ permission from the external host. Generated workspaces do not run themselves.
 
 ### Explicit source recovery
 
-`source.refresh {"id":"MEDIA_TASK_ID"}` (CLI `dl refresh ID`) re-extracts the exact
+For a cloud task, `source.refresh {"id":"TASK_ID"}` resolves the same bound file
+without authorizing another cloud save. Existing Quark tasks retain their account
+binding. A changed identity stops recovery. See the [cloud guide](cloud.md).
+
+For media, `source.refresh {"id":"MEDIA_TASK_ID"}` (CLI `dl refresh ID`) re-extracts the exact
 selected direct-HTTP media format, validates existing child sources and atomically
 updates private recipes. It does not transfer payloads or resume automatically.
 Follow with `resume`. No silent quality or format substitution occurs.
@@ -135,3 +147,7 @@ transfer writer lease. They remain available during a worker download. Actual
 transfer, resume and source replacement still require that lease. Media progress
 reports no total until all expected inputs have child records; an early completed
 fragment is not presented as 100% of an unexpanded input set.
+
+For Quark, account.list returns only aliases, the active flag, stored cookie count and last checked member type. Use account.use with site and account to change the default, and account.check to verify the chosen alias with the provider. account.login/status/import/clear accept an optional account alias. account.login describes the matching CLI command; it does not initiate a browser session. Removing the active alias selects the first remaining alias in name order. No account cookie values are exported.
+
+`account.check` supports Quark, Baidu, 123, Bilibili, Instagram and Yuanbao. The member type is returned only when the provider supplies it. Other sites expose local session counts via `account.status`.

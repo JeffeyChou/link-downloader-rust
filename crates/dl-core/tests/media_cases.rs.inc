@@ -290,14 +290,20 @@ async fn handoff_exports_public_requests_and_plans_merges() {
     assert!(!serde_json::to_string(&error).unwrap().contains("secret"));
 
     let dir = TempDir::new().unwrap();
+    let playlist = Fixture::with_bytes(
+        Mode::Sequential,
+        b"#EXTM3U\n#EXTINF:1,\na.ts\n#EXT-X-ENDLIST\n".to_vec(),
+        false,
+    );
     let hls = json!({"title":"Stream","formats":[
-        {"format_id":"h","url":format!("{}/x.m3u8", video.url),"protocol":"m3u8_native","ext":"mp4","vcodec":"avc","acodec":"aac","height":360,"filesize":4096}]});
+        {"format_id":"h","url":format!("{}/x.m3u8", playlist.url),"protocol":"m3u8_native","ext":"mp4","vcodec":"avc","acodec":"aac","height":360,"filesize":4096}]});
     let engine = Engine::open_with_tools(dir.path().join("state"), tool(&dir, hls)).unwrap();
-    let error = engine
+    let h = engine
         .handoff(page.source(), options(&dir), true, CancellationToken::new())
         .await
-        .unwrap_err();
-    assert_eq!(error.code, "UNSUPPORTED_TRANSPORT");
+        .unwrap();
+    assert_eq!(h.files[0].name, "Stream.ts");
+    assert!(h.files[0].url.ends_with("/x.m3u8"));
 }
 
 #[tokio::test]

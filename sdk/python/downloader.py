@@ -104,18 +104,35 @@ class Client:
     def retry_job(self, job_id: str):
         return self.call("job.retry", id=job_id)
 
-    def account_login(self, site: str):
-        """Return browser-login instructions; does not start a browser."""
-        return self.call("account.login", site=site)
+    def pan_list(self, url: str, *, password: str = "", parent: str = "0"):
+        return self.call("pan.list", url=url, password=password, parent=parent)
 
-    def account_status(self, site: str):
-        return self.call("account.status", site=site)
+    def pan_download(self, share: dict, file_id: str, *, allow_save: bool = False,
+                     destination: str = "0", **options):
+        return self.call("pan.download", share=share, file_id=file_id, allow_save=allow_save,
+                         destination=destination, options=options)
 
-    def account_import(self, site: str, cookies: list):
-        return self.call("account.import", site=site, cookies=cookies)
+    def account_list(self, site: str = "quark"):
+        return self.call("account.list", site=site)
 
-    def account_clear(self, site: str):
-        return self.call("account.clear", site=site)
+    def account_use(self, account: str, site: str = "quark"):
+        return self.call("account.use", site=site, account=account)
+
+    def account_check(self, site: str = "quark", **selection):
+        return self.call("account.check", site=site, **selection)
+
+    def account_login(self, site: str, **selection):
+        """Discover local login commands for the selected profile."""
+        return self.call("account.login", site=site, **selection)
+
+    def account_status(self, site: str, **selection):
+        return self.call("account.status", site=site, **selection)
+
+    def account_import(self, site: str, cookies: list, **selection):
+        return self.call("account.import", site=site, cookies=cookies, **selection)
+
+    def account_clear(self, site: str, **selection):
+        return self.call("account.clear", site=site, **selection)
 
     def refresh(self, task_id: str):
         return self.call("source.refresh", id=task_id)

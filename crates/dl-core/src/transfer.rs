@@ -15,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 
 #[derive(Clone)]
 pub(crate) struct Transfer {
+    pub mega_key: Option<[u8; 32]>,
     pub client: http::Client,
     pub store: Store,
     pub task_id: String,
@@ -74,7 +75,7 @@ impl Transfer {
             .map_err(|e| Fault::io("transfer", e))?;
         let mut attempts = Vec::new();
         for attempt in 0..3 {
-            let result = self.once(&mut file, &mut segment).await;
+            let result = self.transfer_segment(&mut file, &mut segment).await;
             // Record only bytes that reached stable storage, including on cancellation.
             file.sync_data()
                 .await
@@ -108,6 +109,43 @@ impl Transfer {
             "transfer",
             "Retries exhausted",
         ))
+    }
+    async fn transfer_segment(&self, file: &mut File, segment: &mut Segment) -> Result<(), Fault> {
+        if self.probe.content_type != crate::pan::baidu::TYPE || !self.probe.range {
+            return self.once(file, segment).await;
+        }
+        let end = segment
+            .end
+            .ok_or_else(|| Fault::new("INVALID_RANGE", "transfer", "Missing Baidu segment end"))?;
+        loop {
+            let start = segment
+                .start
+                .checked_add(segment.done)
+                .ok_or_else(|| Fault::new("INVALID_RANGE", "transfer", "Invalid Baidu offset"))?;
+            if start == end {
+                return Ok(());
+            }
+            let next = start
+                .saturating_add(crate::pan::baidu::RANGE_LIMIT)
+                .min(end);
+            if !crate::safety::bounded_range_allowed(
+                start,
+                next,
+                end,
+                crate::pan::baidu::RANGE_LIMIT,
+            ) {
+                return Err(Fault::new(
+                    "INVALID_RANGE",
+                    "transfer",
+                    "Invalid Baidu range",
+                ));
+            }
+            let mut part = segment.clone();
+            part.end = Some(next);
+            let result = self.once(file, &mut part).await;
+            segment.done = part.done;
+            result?;
+        }
     }
     async fn once(&self, file: &mut File, segment: &mut Segment) -> Result<(), Fault> {
         if self.cancel.is_cancelled() {
@@ -253,6 +291,13 @@ impl Transfer {
                     )
                 });
             }
+            let chunk = if let Some(key) = &self.mega_key {
+                let mut bytes = chunk.to_vec();
+                crate::pan::mega::decrypt(key, segment.start + segment.done, &mut bytes)?;
+                bytes.into()
+            } else {
+                chunk
+            };
             file.write_all(&chunk)
                 .await
                 .map_err(|e| Fault::io("transfer", e))?;

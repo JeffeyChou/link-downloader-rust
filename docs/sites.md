@@ -1,14 +1,13 @@
 # Native site adapters (experimental)
 
-Douyin, Xiaohongshu/Rednote, WeChat Channels and public Telegram posts have
+Douyin, Xiaohongshu/Rednote, WeChat Channels, X, Instagram and public Telegram posts have
 Rust metadata routes.
 They reuse the same probes, explicit collections, plans, native HTTP transfers,
 budgets, media recipes and private SQLite state. No legacy vdl/pandl module is
 called. These routes do not require yt-dlp; ffmpeg remains needed where the
 existing media pipeline requires it.
 
-**All three adapters now have sampled real-download evidence, not site-wide
-qualification.** Douyin video, Xiaohongshu video/images, and an unencrypted
+**Live checks cover individual samples.** Douyin video, Xiaohongshu video/images, and an unencrypted
 Channels video passed independent hash and decode checks. Live Photo, Douyin
 galleries/music, private/paid content and broad account coverage are not qualified.
 See the observations below and [sanitized results](native-site-results.json).
@@ -89,16 +88,13 @@ new immutable metadata records may remain after a failed check.
 ./dl account clear wechat
 ```
 
-Sites are `douyin`, `xiaohongshu`, and `wechat`. The equivalent JSON operations
-are `account.login`, `account.status`, `account.import`, `account.clear`.
-Python exposes `Client.account_login/status/import/clear`.
-
-`login` returns an official login URL and instructions. **It does not launch a
-browser, retrieve a QR, poll a login, or claim authentication.** Open a fresh,
-explicitly authorized browser, use the provider's login UI/QR, and import only
-its cookies. QR assistance during development uses a separate browser frontend;
-that frontend is not a shipped automatic login feature. No browser or tools
-are installed automatically, and no existing profile/account is read.
+For QR-enabled sites, run `dl login SITE` or `dl account login SITE`. X, Instagram and YouTube use browser sign-in.
+Use `--browser` for a dedicated temporary Chromium profile and `--qr-file NEW.png`
+to let another frontend present just the challenge image. Douyin, Xiaohongshu and
+WeChat use a local Chromium installation to read the first-party login dialog.
+Quark, Baidu, 123 cloud and Bilibili have direct QR sessions. JSON
+`account.login` and Python `Client.account_login` return local operator commands.
+The cloud guide describes provider details. [Cloud shares and login](cloud.md)
 
 CLI `--input` accepts a cookie array (or `-` for stdin); JSON `account.import`
 accepts `{ "site": "wechat", "cookies": [...] }`. Each cookie has `name`,
@@ -128,7 +124,7 @@ needed; file removal is not a secure-erasure promise.
 - Token-bearing POSTs never follow redirects. Bodies and response pages are
   bounded, requests have finite timeouts and cancellation.
 - Status reports counts and `authentication: not_checked`, never values.
-  Stored/unexpired cookies do not prove a valid remote login. Server cookie
+  Stored/unexpired cookies do not prove a valid remote login. Use `dl account check SITE` for supported providers. Server cookie
   updates are ephemeral to a probe and do not silently replace the saved
   snapshot.
 - Clear is logical local removal, not secure SQLite/WAL erasure or remote logout.
@@ -198,3 +194,8 @@ verification/publication and is not wire time; artifact bytes divided by execute
 time is effective throughput, not bandwidth. Browser setup and probe timings
 are not folded into execute. These single-host samples do not establish source
 authenticity, site-wide parity, Windows/Linux/MSRV or remote-CI qualification.
+
+
+## X 和 Instagram
+
+Rust 只解析用户指定帖子的媒体。X 优先使用公开嵌入数据；Instagram 优先使用包含完整帖子的公开 embed context，并支持授权后的媒体信息接口。图片源限制在服务商的 HTTPS CDN，交付请求不附带账号 Cookie。X 的可选元数据适配器使用 `gallery-dl` 或 `DL_GALLERY_DL` 指定的可执行文件，仅输出有界的媒体 URL，不承担传输。Instagram、X、YouTube 可使用独立网页登录，B 站继续使用直接扫码。Gopeed 的登录交互见 [Gopeed 指南](gopeed.md)。

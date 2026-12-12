@@ -1,95 +1,97 @@
-# Gopeed front end
+# 在 Gopeed 中下载视频和网盘分享
 
-[Gopeed](https://gopeed.com) can be used as a graphical front end for dl. The
-`gopeed/dl-bridge` extension sends links that Gopeed does not understand to a
-local `dl serve` process. dl resolves each link into direct HTTP requests,
-Gopeed downloads them with its own engine, and dl merges separate video and
-audio tracks once both have finished.
+本机桌面 Gopeed 2.0 负责新建任务、选文件、目录、队列、暂停和继续。一个本地扩展连接 Rust 服务。磁力链接、种子和普通文件直链继续使用 Gopeed 自带的下载协议。视频站点和网盘分享使用同一个粘贴入口。
 
-```
-Gopeed ──onResolve──▶ dl serve /v1/gopeed/resolve   (probe, choose quality)
-   │  ◀── Resource: files with url + public headers
-   ├─ downloads each file as its own Gopeed task
-   └──onDone (label dl_merge)──▶ dl serve /v1/gopeed/done  (ffmpeg stream copy)
+## 首次使用
+
+```sh
+./scripts/build-dl.sh
+./dl gopeed setup
 ```
 
-## Setup
+从命令结果复制 `extension_folder`，在 Gopeed 的「扩展 → 从文件夹安装」中选择该目录。若安装页没有此选项，连续点击安装按钮五次开启桌面开发模式。这个私有目录的地址和配对凭据已经填好，只需安装一次。升级时重新执行 setup；如果目录变化，在 Gopeed 中换成新目录。手动从源码目录安装的用户也可以继续使用 `dl serve` 和扩展设置。详细的安装入口见 [Gopeed 扩展指南](https://gopeed.com/docs/dev-extension)。
 
-1. Start the bridge and leave it running:
+setup 会启动后台服务，可以关掉终端。在 macOS 上，使用下面的选项可以让 Rust 服务在下次登录桌面时启动。使用当前目录构建的二进制时，应保留该二进制的位置。
 
-   ```sh
-   ./dl serve            # listens on 127.0.0.1:9631
-   ```
+```sh
+./dl gopeed setup --at-login       # macOS，可选
+./dl gopeed stop                   # 停止当前服务
+./dl gopeed disable-autostart      # macOS，移除下次登录启动项
+```
 
-   It prints the address and a bearer token. The token is created once and
-   stored with mode 0600 in the dl state directory (`serve-token`).
-2. In Gopeed, open Extensions, choose install from folder (developer mode),
-   and pick `gopeed/dl-bridge` from this checkout.
-3. Open the extension's settings and paste the token. Optional settings:
-   quality (balanced ≤1080p, small ≤480p, original, audio) and whether to keep
-   the separate track files after merging.
-4. Paste a supported link into Gopeed as usual.
+Windows 和 Linux 上可以在登录桌面后执行 `dl gopeed setup`。同一数据目录、同一端口重复运行 setup 会复用已启动的服务。Gopeed 和 Rust 服务需在同一台机器。配对目录位于私有状态目录，内含本机控制令牌，请勿发布或共享。
 
-## What goes through dl
+## 手动安装公开扩展
 
-The extension matches YouTube, Bilibili, public Telegram posts (`t.me`),
-Douyin, Xiaohongshu/Rednote and WeChat Channels links.
+使用自动配对目录的用户可跳过本节。Git 安装与 ZIP 安装都需要同一版本的 Rust 服务。可从 [GitHub Releases](https://github.com/JeffeyChou/link-downloader-rust/releases) 下载对应标签的源码，解压后在项目根目录构建。
 
-| Source | Gopeed receives |
+```sh
+cargo build --locked --release -p dl-cli
+./dl serve
+```
+
+在本机交互终端运行并保持服务开启。如果默认端口已被原来的后台服务占用，等下载结束后先执行 `./dl gopeed stop`。服务仅在交互终端显示配对令牌，切勿把截图、令牌或含令牌的设置发给他人。
+
+- Git 安装跟随仓库默认分支。在 Gopeed 扩展页输入 `https://github.com/JeffeyChou/link-downloader-rust#gopeed/dl-bridge`，保留井号及其后的子目录。
+- 固定版本可下载 `dl-bridge-0.4.0.zip` 和同名 `.sha256`，在下载目录执行 `shasum -a 256 -c dl-bridge-0.4.0.zip.sha256`，解压到独立目录，再从包含 `manifest.json` 的文件夹安装。
+
+在扩展设置中填写终端打印的 `dl serve address` 和 `dl serve token`。另开终端执行 `./dl gopeed status` 检查服务。提示令牌错误时先核对是否使用了相同的 `DL_HOME`。若换回自动配对，停止前台服务，再执行 `./dl gopeed setup`，按上节步骤替换旧扩展。
+
+## 0.4 版常用入口
+
+更新扩展时，请在 Gopeed 中从文件夹重新安装 setup 输出的目录以加载新设置。若现有开发模式扩展仍指向旧目录，先记下自己的设置，移除旧扩展后再从新目录安装。
+
+| 目的 | 在 Gopeed 中的操作 |
 | --- | --- |
-| Video with a single HTTP format | one file |
-| Video with separate video and audio | two files (`name.track0.mp4`, `name.track1.m4a`), merged into `name.mp4` by dl afterwards |
-| Telegram album, Xiaohongshu gallery | one file per item; pick items in Gopeed's file list |
-| Plain direct link | one file (Gopeed already does this natively) |
+| 下载个人网盘文件 | 粘贴夸克网页版的文件夹地址，例如 `https://pan.quark.cn/list#/list/all`。目录很大时可直接进入子文件夹再复制地址。百度支持 `/disk/main` 的 path，123 云盘支持 `/home?parentFileId=目录ID`。后两者仍待实际账号验收。 |
+| 自动调节下载并发 | 扩展设置 → 网盘单文件并发，默认 0。自动模式从 2 路开始，按 4、8、16 路试探，每轮至少 6 秒并收齐对应数量的分块。增益低于 12% 时退回上一档，90 秒后重新试探。遇到限流或服务端暂时故障时减半，至少保留 1 路，45 秒后再试。 |
+| 固定并发 | 填 1 到 16 的整数，重启或继续任务时应用。该值是每个文件对上游的请求上限，实际并发还受 Gopeed 发起的请求和剩余分块数影响。百度保持单连接。 |
+| 播放列表、多 P、收藏夹 | 粘贴 YouTube 播放列表、B 站未指定 P 的视频或 B 站收藏夹地址，勾选目标。默认展示前 200 项，选中后才取媒体直链。收藏夹里的多 P 视频默认取第一 P，打开视频主页可选其他 P。 |
+| B 站弹幕 | 开启「B 站弹幕 ASS」或在 BV 视频网址末尾添加 `#dl-ass`。勾选同名 ASS 文件。弹幕来自官方 XML 轨道，按片段时间对齐。 |
+| 仅下载片段 | 在视频链接末尾加 `#dl-clip=00:10-00:16` 或 `#dl-clip=10-16`。也可在设置中填「仅下载视频片段」，清空后恢复整片。使用 ffmpeg 定位并重新编码选中时间段，需要支持 libx264 和 AAC 的构建。 |
+| 网页媒体发现 | 为普通网页链接追加 `#dl-media`。先读取网页中的媒体标签和播放器 URL；找不到时用临时无头浏览器检查动态媒体标签与已加载的资源。使用公开页面，结果最多 200 项。 |
+| 账号和传输状态 | `./dl account check quark` 实时核对登录和会员。文件树显示网盘账号与会员类型。`./dl gopeed status` 显示活动读取的并发上限、最近窗口字节速率及最近处理结果。 |
 
-Gopeed creates one task per file. dl merges after both track tasks report
-`onDone`, in the folder they were saved to. The merged file never overwrites an
-existing file (`OUTPUT_EXISTS` in the `dl serve` log, parts are kept).
+独立视频和 HLS 优先使用 Gopeed 原生传输。列表勾选和片段使用本机 ffmpeg 流式封装成一个文件，依赖可直接读取的 HTTP 音视频轨道。该流中断后从所选片段或条目的开头重新生成。B 站同一轨道有多个官方候选 CDN 时，最多对 4 个地址并行测速 64 KiB，核对长度和前缀再选择。
 
-## Not supported through Gopeed
+私有网盘传输对暂时性网络错误有限退避。签名过期后，仅重取同一绑定文件的地址并验证资源身份。持有旧文件检查点的普通签名视频轨道需要稳定位置和强 ETag 才能在出错后自动刷新一次。校验失败保留原断点。
 
-These fail with a message in Gopeed. Download them with `./dl <link>` instead.
+## 粘贴链接后会发生什么
 
-- **Streaming-only formats (HLS/DASH)**: Gopeed fetches plain HTTP files only.
-- **Playlists**: send each video's own link.
-- **Sources that need cookies or other credentials** (`COOKIE_SCOPE`). The
-  bridge only hands out public headers (User-Agent, Accept, Accept-Language,
-  Sec-Fetch-*, Cache-Control, Referer, Origin) and refuses a source that needs
-  any other header, so imported site cookies and authorization headers never
-  leave dl.
-- **Torrents**: Gopeed downloads magnets and `.torrent` files natively, and
-  the extension does not match them.
+| 链接 | Gopeed 中的体验 |
+| --- | --- |
+| X 帖子、Instagram 帖子／Reel | 解析帖子自身的图片和视频。多项用 Gopeed 的文件列表选择，保持帖子顺序和独立文件名。优先读取公开嵌入页数据；Instagram 也能使用单独授权的网页登录。X 公开嵌入缺少资源时，可选的 gallery-dl 可读取该站点会话补充解析。 |
+| YouTube、B 站、抖音、小红书、微信视频号、公开 Telegram 帖子 | 解析出直接文件、图集或音视频轨道。分离的音视频分别下载，由 Rust 在两条轨道都完成后调用 ffmpeg 合并。 |
+| HLS | 普通 m3u8 直接使用 Gopeed 原生 HLS。对从视频页面提取的有限、未加密媒体播放列表，Rust 检查清单，Gopeed 下载分片。TS 输出用 .ts，fMP4 用 .mp4。扩展名缺失的清单也会路由到 HLS 引擎。 |
+| 百度、夸克、123、MEGA 分享 | 粘贴自己或他人生成的分享链接，文件树保留子目录。勾选要下载的文件后才取下载地址。粘贴时不触发转存，也不会读取账号的整个网盘。 |
+| magnet、.torrent | 扩展不接管。使用 Gopeed 的 BT 文件选择、Tracker、DHT 和做种配置。 |
 
-Other limits:
+需要提取码时可以直接粘贴含码的分享链接；扩展也可弹出系统输入框。需要账号时先打开本机登录提示，用户可选扫码或官方独立浏览器，扫码过程中也可切换；X、Instagram、YouTube 使用独立的 Chromium 浏览器。扩展设置里的「登录方式」可以切换为直接打开浏览器。账号凭据保留在 Rust 的站点会话中。Gopeed 仍会记录用户自己粘贴的原始链接，包括其中的提取码或 MEGA 链接密钥。
 
-- Media URLs are signed and expire (YouTube after roughly six hours). A Gopeed
-  task that resumes after expiry fails; resolve the link again.
-- Track sizes are often unknown until Gopeed starts the transfer, so the byte
-  budget only applies to sizes dl knows when it resolves the link.
-- If Gopeed has a **custom proxy** set, its extension requests also use it, and
-  the bridge on 127.0.0.1 is unreachable. Use no proxy or the system proxy
-  (which normally bypasses localhost).
-- The merge runs in the `dl serve` process. Its result is printed in the
-  `dl serve` output, not shown in Gopeed.
-- When another extension resolved the same link earlier in Gopeed's extension
-  order and dl fails, that extension's result is kept.
+下载他人的夸克分享或 123 分享者流量不足时，会询问是否允许将本次所选文件转存到自己的网盘。一次确认在当前预览内短期复用。选择「取消」会停止操作。也可以在扩展设置里预先允许转存。转存副本保留在本人网盘，123 的回退可能使用本人流量。Linux 弹窗使用 zenity；缺少图形对话框时可使用带提取码的链接和显式转存设置。
 
-## Bridge API
+## 下载与校验
 
-`dl serve [--port N]` binds 127.0.0.1 only. Every request needs
-`Host: 127.0.0.1:<port>` or `localhost:<port>`, which blocks DNS rebinding.
-Every route except `/v1/health` also needs `Authorization: Bearer <token>`.
-Request bodies with unknown fields are rejected.
+- **123 的分享直链**由 Rust 解析。适合直接交付且没有额外来源校验值的请求交给 Gopeed 连接 CDN。服务端提供 MD5 的文件走校验通道，仍从服务商直链读取。
+- **百度、夸克以及需要额外校验的文件**使用本地私有 HTTP Range 地址。Gopeed 的请求驱动读取，Rust 检查上游的响应范围、大小和已有验证器，每次最多取 4 MiB。百度每文件的上游请求串行执行。Gopeed 的目录、任务并发和暂停可用；远端连接数和代理由实际连接服务商的进程决定。
+- **MEGA** 在 Rust 内按实际偏移解密。所有逻辑块都已取得且明文 MAC 通过后，Rust 才交付最后一个尚未提供的块，Gopeed 的完成状态包含这一步。需要 CRC 或 MD5 的网盘文件使用相同机制。校验失败会中断传输并保留部分文件。
+- 私有通道在 Rust 的状态目录中暂存分块，磁盘需额外容纳所选文件。暂停保留已取得的块；Gopeed 通知完成后释放暂存载荷，保留校验记录。以后再次读取已释放的块时必须与记录的 SHA-256 相同。
+- B 站直连音视频轨道使用 `Range: bytes=0-0` 做 Gopeed 初始探测，随后由 Gopeed 请求实际分段。分轨文件名为轨道编号和扩展名预留空间，符合 Gopeed 的 100 字节文件名限制。更新前已失败且进度为零的旧任务可以重新粘贴原视频链接。
+- 普通 HTTP 直链、HLS、BT 的网络请求由 Gopeed 发出。公开媒体的签名地址到期可能需要重新解析。已绑定的私有网盘任务继续时会检查源，必要时重新取得同一文件地址，禁止在恢复过程中再次转存。无法确认来源一致时任务会停止。
+- Gopeed 控制请求需要访问本机回环地址。若配置了把本机地址也转发出去的自定义代理，请改用会绕过 localhost 的系统代理。Rust 服务读取其自身的网络环境。
 
-| Route | Body | Result |
-| --- | --- | --- |
-| `GET /v1/health` | none | `{"ok":true,...}` |
-| `POST /v1/gopeed/resolve` | `{"url", "quality"?, "max_bytes"?, "allow_unknown"?, "keep_tracks"?}` | `{"resource": <Gopeed Resource>, "notes": [...]}` or `{"error": <Fault>}` |
-| `POST /v1/gopeed/done` | `{"merge": "<id>", "path": "<finished file>"}` | `202`; merge runs in the background |
+## 边界
 
-`done` only accepts the exact part file names its merge plan created, refuses
-symbolic links and parts in different folders, and stages the merge in a
-hidden file before publishing it with a non-overwriting hard link.
+Gopeed 对单次扩展事件有时间限制。授权时间较长时，登录窗口仍可继续完成；随后重新解析链接或继续原任务即可。很大的分享可能提示「仍在读取」，重新粘贴相同链接可以领取正在后台生成的文件树。单次预览上限为 500 个目录、10,000 个条目。
 
-The resource sent to Gopeed contains signed media URLs. It goes only to the
-local caller holding the token, and dl does not log it.
+Gopeed 原生传输的未知大小视频允许在扩展设置中关闭。粘贴入口没有默认文件大小上限，CLI 和 API 可以另外指定预算。私有网盘读取需要已知大小，多块传输要求上游支持 Range 以及可用的身份或完整性依据。当前范围之外还有 DASH 分片、通用加密／直播清单及 MEGA 个人账号浏览。
+
+分离轨道的合并沿用原有完成回调。Gopeed 展示各轨道的传输结果，Rust 完成合并后发送系统通知，最近处理结果也可用 `dl gopeed status` 查看。MEGA 的完整性校验在传输本身完成前执行。
+
+## 本地接口
+
+配对控制请求只接受本机 Host 和控制令牌。主要路由为 `POST /v1/gopeed/resolve`、`start`、`login`、`file-status`、`release` 和 `done`。每个私有文件有独立的只读凭据，不能用来登录、转存或启动其他文件。`GET/HEAD /v1/gopeed/file/{id}` 支持单段 Range。`GET /v1/gopeed/playlist/{id}.m3u8` 是仅能读取单个公共清单跳转目标的不透明地址。普通源的签名 CDN 地址仅返回给本机调用者。
+
+夸克账号通过 `dl login quark --account 别名` 添加，`dl account use quark 别名` 切换。Gopeed 任务首次取得账号后保持绑定。账户设置、旧会话兼容和会员检查见[网盘指南](cloud.md)。
+
+登录提示页仅在本机提供。扫码与浏览器按钮只操作当前登录窗口及其账号。按「取消登录」会停止轮询并关闭该次专用登录浏览器。二维码到期后可重新获取，或直接选择浏览器。
