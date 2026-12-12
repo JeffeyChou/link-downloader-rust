@@ -1,0 +1,133 @@
+name: Release Gopeed packages
+on:
+  push:
+    tags: ['dl-bridge-v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing dl-bridge-vX.Y.Z tag to build
+        required: true
+        type: string
+
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.source.outputs.tag }}
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: source
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^dl-bridge-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha=$(git rev-parse --verify "refs/tags/${TAG}^{commit}")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          git checkout --detach "$sha"
+          test "$TAG" = "dl-bridge-v$(jq -r .version gopeed/dl-bridge/manifest.json)"
+          node --check gopeed/dl-bridge/index.js
+          node --check gopeed/dl-bridge/discover.js
+          python3 scripts/package-extension.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-extension
+          path: dist/*
+          if-no-files-found: error
+
+  native:
+    needs: source
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            target: windows-x64
+          - os: ubuntu-24.04
+            target: linux-x64
+          - os: ubuntu-24.04-arm
+            target: linux-arm64
+          - os: macos-15
+            target: macos-arm64
+          - os: macos-15-intel
+            target: macos-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      # The packaging helper can be newer than a tag being backfilled.
+      - uses: actions/checkout@v4
+        with:
+          path: packaging
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          path: source
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: cargo build --locked --release -p dl-cli
+        working-directory: source
+      - name: Start, verify and stop the packaged companion
+        run: python packaging/scripts/package-native.py source ${{ needs.source.outputs.tag }} ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: [source, native]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+      - name: Verify checksums and add missing assets to the tagged release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.source.outputs.tag }}
+          SHA: ${{ needs.source.outputs.sha }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$SHA"
+          sha256sum -c dl-bridge-*.zip.sha256
+          files=(*.zip *.tar.gz)
+          test "${#files[@]}" -eq 6
+          sha256sum "${files[@]}" > SHA256SUMS
+          if ! gh release view "$TAG" >/dev/null; then
+            gh release create "$TAG" --verify-tag --draft --generate-notes --title "Gopeed $TAG"
+          fi
+          gh release view "$TAG" --json assets > ../existing.json
+          pending=()
+          for file in *; do
+            old=$(jq -r --arg file "$file" '.assets[] | select(.name == $file) | .digest' ../existing.json)
+            if [[ -z "$old" ]]; then
+              pending+=("$file")
+            elif [[ "$old" != "sha256:$(sha256sum "$file" | cut -d ' ' -f1)" ]]; then
+              echo "::error::Existing asset differs from $file. Publish a new version."
+              exit 1
+            fi
+          done
+          if (( ${#pending[@]} )); then
+            gh release upload "$TAG" "${pending[@]}"
+          fi
