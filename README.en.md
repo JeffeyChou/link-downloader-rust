@@ -63,3 +63,7 @@ Replace example URLs and IDs with your own. The CLI defaults to a 1 GiB budget, 
 - [Verification scope](docs/formal-checks.md) · [Build and release checks](docs/STATUS.md#development-checks)
 
 Download only content you are authorized to access and save. The local `DL_HOME` directory may contain credentials, signed URLs and tokens. Gopeed history can include passcodes or MEGA keys. Redact these details from issue reports and include the error code, version and reproduction steps.
+
+## License
+
+This project is licensed under the [GNU GPL v3.0 (GPL-3.0-only)](LICENSE).

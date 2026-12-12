@@ -63,3 +63,7 @@ https://github.com/JeffeyChou/link-downloader-rust#gopeed/dl-bridge
 - [验证范围](docs/formal-checks.md) · [构建与发布检查](docs/STATUS.md#development-checks)
 
 请仅下载有权访问和保存的内容。本地状态目录 `DL_HOME` 可能含账号、签名地址和令牌，Gopeed 历史也可能保留提取码或 MEGA 密钥。反馈问题时请提供脱敏后的错误码、版本和操作步骤。
+
+## 许可证
+
+本项目采用 [GNU GPL v3.0 (GPL-3.0-only)](LICENSE)。

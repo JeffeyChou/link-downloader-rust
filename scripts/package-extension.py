@@ -13,6 +13,7 @@ FILES = ("manifest.json", "index.js", "discover.js")
 
 def main():
     data = {name: (SOURCE / name).read_bytes() for name in FILES}
+    data["LICENSE"] = (ROOT / "LICENSE").read_bytes()
     manifest = json.loads(data["manifest.json"])
     version = manifest["version"]
     if manifest["name"] != "dl-bridge" or not re.fullmatch(r"\d+\.\d+\.\d+", version):

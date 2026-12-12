@@ -3,6 +3,7 @@ name = "dl-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 
 [dependencies]
 tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "handshake"] }

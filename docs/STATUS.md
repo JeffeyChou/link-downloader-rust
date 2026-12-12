@@ -42,7 +42,7 @@ cargo test --locked -p dl-core --test native -- --ignored
 DL_TEST_BINARY="$PWD/target/release/dl" DL_TEST_MEDIA=1 python3 -m unittest discover -s tests -v
 ```
 
-For a Gopeed release, check both JavaScript entry points and package the unpaired extension from a clean checkout. The packager writes a versioned ZIP and a SHA-256 file under `dist/` and refuses to overwrite existing output. The archive contains only the manifest and two scripts. Users still need the matching Rust service.
+For a Gopeed release, check both JavaScript entry points and package the unpaired extension from a clean checkout. The packager writes a versioned ZIP and a SHA-256 file under `dist/` and refuses to overwrite existing output. The archive contains the manifest, two scripts and the GPL-3.0-only license. Users still need the matching Rust service.
 
 ```sh
 node --check gopeed/dl-bridge/index.js
