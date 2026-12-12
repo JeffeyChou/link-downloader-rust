@@ -1,6 +1,6 @@
 # Implementation and verification status
 
-This snapshot covers Gopeed extension **0.4.2** and its companion in the same checkout. The CLI crate uses a separate version. Use `dl capabilities` to inspect the installed build and `dl doctor` to check optional executables.
+This snapshot covers Gopeed extension **0.4.3** and its companion in the same checkout. The CLI crate uses a separate version. Use `dl capabilities` to inspect the installed build and `dl doctor` to check optional executables.
 
 ## What has been exercised
 
@@ -56,8 +56,8 @@ Keep the Gopeed installation directory, pairing token, state database, signed UR
 
 [Release Gopeed packages](../.github/workflows/release.yml) builds the tagged source on Windows x64, Linux x64/ARM64 and macOS Intel/Apple Silicon. A push of `dl-bridge-vX.Y.Z` starts the workflow. To build a pre-existing tag, use **Actions → Release Gopeed packages → Run workflow** on main and enter the full tag. The tag must match the manifest version. The packaging helper comes from the workflow revision. The Rust binary, extension and license come from the tag.
 
-The build jobs run `cargo build --locked --release`. For 0.4.2 and later the launcher runs with desktop opening disabled in a temporary profile. Checks cover a private binary copy, service reuse, creation and removal of a login item, pairing the tagged extension, rejecting a different profile on the same port and stopping the service. This tests the executable on the runner without a desktop, provider account or download history. Windows archives use ZIP. Linux and macOS archives use tar.gz to preserve executable permissions. Starting with 0.4.2 each native package includes a desktop launcher alongside `START.txt` and `LICENSE`. External media tools, browsers and Gopeed are separate installations.
+The build jobs run `cargo build --locked --release`. For 0.4.3 and later the launcher runs with desktop opening disabled in a temporary profile. Checks cover a private binary copy, service reuse, creation and removal of a login item, pairing the tagged extension, rejecting a different profile on the same port and stopping the service. This tests the executable on the runner without a desktop, provider account or download history. Windows archives use ZIP. Linux and macOS archives use tar.gz to preserve executable permissions. Starting with 0.4.3 each native package includes a desktop launcher alongside `START.txt` and `LICENSE`. External media tools, browsers and Gopeed are separate installations.
 
 The publish job runs only after all builds pass. It checks that the tag still points to the built commit, computes `SHA256SUMS` for all six archives, and uploads missing assets. A new tag gets a draft for review. An existing release keeps its visibility and its previous assets. A conflicting same-name digest stops the upload. Use a new version for changed binaries. The release process does not sign or notarize executables.
 
-Verify a downloaded package against the matching entry in `SHA256SUMS` before extraction. Use `Get-FileHash .\dl-bridge-0.4.2-windows-x64.zip -Algorithm SHA256` in PowerShell, `sha256sum FILE` on Linux or `shasum -a 256 FILE` on macOS.
+Verify a downloaded package against the matching entry in `SHA256SUMS` before extraction. Use `Get-FileHash .\dl-bridge-0.4.3-windows-x64.zip -Algorithm SHA256` in PowerShell, `sha256sum FILE` on Linux or `shasum -a 256 FILE` on macOS.

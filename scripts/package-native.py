@@ -79,8 +79,11 @@ def check_pairing(exe, source, launcher):
                 if installed["open_requested"] or not installed["reused_running"]:
                     raise RuntimeError("Unexpected desktop request or service restart")
                 repeated = control("install", extra=["--no-open", "--at-login"])
-                if repeated.get("login_item") != str(item):
-                    raise RuntimeError("Login item could not be reused")
+                if repeated.get("startup_error"):
+                    code = repeated["startup_error"]["code"]
+                    raise RuntimeError(f"Login item could not be reused ({code})")
+                if not item.samefile(repeated["login_item"]):
+                    raise RuntimeError("Repeated login registration changed the path")
                 if sys.platform == "darwin":
                     subprocess.run(["plutil", "-lint", item], check=True)
                 if sys.platform == "linux" and "Exec=" not in item.read_text():

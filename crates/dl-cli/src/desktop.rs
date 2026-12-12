@@ -320,20 +320,29 @@ fn platform_login_item(
     let script = r#"
 $ErrorActionPreference = 'Stop'
 $shell = New-Object -ComObject WScript.Shell
-if (Test-Path -LiteralPath $env:DL_LINK) {
+if (!$env:DL_EXE_PATH) {
     $link = $shell.CreateShortcut($env:DL_LINK)
     if ($link.Description -cne $env:DL_LABEL) { exit 2 }
-    if (!$env:DL_EXE_PATH) { [IO.File]::Delete($env:DL_LINK); exit 0 }
-    if ($link.TargetPath -ine $env:DL_EXE_PATH -or $link.Arguments -cne $env:DL_ARGS) { exit 2 }
-} elseif ($env:DL_EXE_PATH) {
-    $link = $shell.CreateShortcut($env:DL_TMP_LINK)
-    $link.TargetPath = $env:DL_EXE_PATH
-    $link.Arguments = $env:DL_ARGS
-    $link.Description = $env:DL_LABEL
-    $link.WindowStyle = 7
-    $link.Save()
-    [IO.File]::Move($env:DL_TMP_LINK, $env:DL_LINK)
+    [IO.File]::Delete($env:DL_LINK)
+    exit 0
 }
+$pending = $shell.CreateShortcut($env:DL_TMP_LINK)
+$pending.TargetPath = $env:DL_EXE_PATH
+$pending.Arguments = $env:DL_ARGS
+$pending.Description = $env:DL_LABEL
+$pending.WindowStyle = 7
+$pending.Save()
+# The shell can expand 8.3 names in TargetPath. Compare two persisted
+# shortcuts through the same API, not a round-tripped path to the input.
+if (Test-Path -LiteralPath $env:DL_LINK) {
+    $expected = $shell.CreateShortcut($env:DL_TMP_LINK)
+    $link = $shell.CreateShortcut($env:DL_LINK)
+    if ($link.Description -cne $env:DL_LABEL) { exit 2 }
+    if ($link.TargetPath -ine $expected.TargetPath) { exit 3 }
+    if ($link.Arguments -cne $expected.Arguments) { exit 4 }
+    exit 0
+}
+[IO.File]::Move($env:DL_TMP_LINK, $env:DL_LINK)
 "#;
     fs::create_dir_all(&dir).map_err(io_error)?;
     let temp = tempfile::tempdir_in(&dir).map_err(io_error)?;
@@ -356,7 +365,7 @@ if (Test-Path -LiteralPath $env:DL_LINK) {
     .map_err(io_error)?;
     match status.code() {
         Some(0) => Ok(path),
-        Some(2) => Err(conflict()),
+        Some(2..=4) => Err(conflict()),
         _ => Err(Fault::new(
             "STARTUP_FAILED",
             "gopeed",

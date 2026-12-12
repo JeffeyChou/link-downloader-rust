@@ -4,7 +4,7 @@
 
 ## 首次使用
 
-先安装 Gopeed 桌面版 2.0。从 [Releases](https://github.com/JeffeyChou/link-downloader-rust/releases/latest) 下载匹配系统和架构的 **0.4.2 平台包**，完整解压后按下表操作。Rust 程序已经内置扩展。
+先安装 Gopeed 桌面版 2.0。从 [Releases](https://github.com/JeffeyChou/link-downloader-rust/releases/latest) 下载匹配系统和架构的 **0.4.3 平台包**，完整解压后按下表操作。Rust 程序已经内置扩展。
 
 | 平台 | 操作 | 选择登录自启时创建的项目 |
 | --- | --- | --- |
@@ -46,7 +46,7 @@ Windows 用 PowerShell 将 `./dl` 换成 `.\dl.exe`。源码用户先执行 `./s
 在本机交互终端运行并保持服务开启。如果默认端口已被原来的后台服务占用，等下载结束后先执行 `./dl gopeed stop`。服务仅在交互终端显示配对令牌，切勿把截图、令牌或含令牌的设置发给他人。
 
 - Git 安装跟随仓库默认分支。在 Gopeed 扩展页输入 `https://github.com/JeffeyChou/link-downloader-rust#gopeed/dl-bridge`，保留井号及其后的子目录。
-- 固定版本可下载 `dl-bridge-0.4.2.zip` 和同名 `.sha256`，在下载目录执行 `shasum -a 256 -c dl-bridge-0.4.2.zip.sha256`，解压到独立目录，再从包含 `manifest.json` 的文件夹安装。
+- 固定版本可下载 `dl-bridge-0.4.3.zip` 和同名 `.sha256`，在下载目录执行 `shasum -a 256 -c dl-bridge-0.4.3.zip.sha256`，解压到独立目录，再从包含 `manifest.json` 的文件夹安装。
 
 在扩展设置中填写终端打印的 `dl serve address` 和 `dl serve token`。另开终端执行 `./dl gopeed status` 检查服务。提示令牌错误时先核对是否使用了相同的 `DL_HOME`。若换回自动配对，停止前台服务，再执行 `./dl gopeed setup`，按上节步骤替换旧扩展。
 

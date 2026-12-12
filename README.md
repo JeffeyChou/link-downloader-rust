@@ -6,15 +6,15 @@
 
 ## 用 Gopeed 开始下载
 
-安装 Gopeed 桌面版 2.0，下载与电脑匹配的 **0.4.2 平台包**。每个包中的 Rust 程序都内置了对应版本的扩展，直接解压即可，无需安装 Rust 或另下扩展。
+安装 Gopeed 桌面版 2.0，下载与电脑匹配的 **0.4.3 平台包**。每个包中的 Rust 程序都内置了对应版本的扩展，直接解压即可，无需安装 Rust 或另下扩展。
 
 | 系统 | 下载 | 解压后 |
 | --- | --- | --- |
-| Windows x64 | [dl-bridge-0.4.2-windows-x64.zip](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.2/dl-bridge-0.4.2-windows-x64.zip) | 双击 `Install.cmd` |
-| Linux x64 | [dl-bridge-0.4.2-linux-x64.tar.gz](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.2/dl-bridge-0.4.2-linux-x64.tar.gz) | 运行 `./install.sh` |
-| Linux ARM64 | [dl-bridge-0.4.2-linux-arm64.tar.gz](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.2/dl-bridge-0.4.2-linux-arm64.tar.gz) | 运行 `./install.sh` |
-| macOS Apple Silicon | [dl-bridge-0.4.2-macos-arm64.tar.gz](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.2/dl-bridge-0.4.2-macos-arm64.tar.gz) | 双击 `Install.command` |
-| macOS Intel | [dl-bridge-0.4.2-macos-x64.tar.gz](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.2/dl-bridge-0.4.2-macos-x64.tar.gz) | 双击 `Install.command` |
+| Windows x64 | [dl-bridge-0.4.3-windows-x64.zip](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.3/dl-bridge-0.4.3-windows-x64.zip) | 双击 `Install.cmd` |
+| Linux x64 | [dl-bridge-0.4.3-linux-x64.tar.gz](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.3/dl-bridge-0.4.3-linux-x64.tar.gz) | 运行 `./install.sh` |
+| Linux ARM64 | [dl-bridge-0.4.3-linux-arm64.tar.gz](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.3/dl-bridge-0.4.3-linux-arm64.tar.gz) | 运行 `./install.sh` |
+| macOS Apple Silicon | [dl-bridge-0.4.3-macos-arm64.tar.gz](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.3/dl-bridge-0.4.3-macos-arm64.tar.gz) | 双击 `Install.command` |
+| macOS Intel | [dl-bridge-0.4.3-macos-x64.tar.gz](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.3/dl-bridge-0.4.3-macos-x64.tar.gz) | 双击 `Install.command` |
 
 1. 按表中方式启动安装。输入 `y` 并回车可让服务在每次登录桌面时启动，直接回车则跳过。安装程序会在用户目录保存服务程序并请求 Gopeed 加载已配对的扩展。
 2. 在 Gopeed 扩展页看到 **dl bridge** 后，新建任务、粘贴链接并勾选文件。需要登录时按提示扫码或选择浏览器。
@@ -23,7 +23,7 @@
 
 没有启用自启时，重启后可运行 `./dl gopeed setup`。用 `./dl gopeed status` 查看状态，用 `./dl gopeed stop` 停止服务，用 `./dl gopeed disable-autostart` 取消自启。Windows 下用 `.\dl.exe` 替换 `./dl`。
 
-运行 `./dl doctor` 检查可选工具。部分视频站点需要 `yt-dlp`，音视频合并、播放列表封装和剪辑需要 `ffmpeg`。这些工具和 Gopeed 需自行安装。Linux 包在 Ubuntu 24.04 构建，旧版 glibc 或 musl 系统可尝试源码构建。发行包未做开发者签名或 Apple 公证。校验文件见 [SHA256SUMS](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.2/SHA256SUMS)。
+运行 `./dl doctor` 检查可选工具。部分视频站点需要 `yt-dlp`，音视频合并、播放列表封装和剪辑需要 `ffmpeg`。这些工具和 Gopeed 需自行安装。Linux 包在 Ubuntu 24.04 构建，旧版 glibc 或 musl 系统可尝试源码构建。发行包未做开发者签名或 Apple 公证。校验文件见 [SHA256SUMS](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.3/SHA256SUMS)。
 
 <details>
 <summary>源码构建、升级或单独安装扩展</summary>
@@ -37,7 +37,7 @@ cargo build --locked --release -p dl-cli
 ./dl gopeed setup
 ```
 
-升级前先等任务结束，取消旧版自启并停止服务。记下扩展设置，在 Gopeed 移除旧扩展后运行新版安装脚本，避免沿用旧目录。手动配对可运行 `./dl serve`，保持终端开启，在 Gopeed 中粘贴以下 Git 安装地址或从解压后的 [纯扩展 ZIP](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.2/dl-bridge-0.4.2.zip) 安装，填入服务地址和令牌。详见 [安装与排错](docs/gopeed.md)。
+升级前先等任务结束，取消旧版自启并停止服务。记下扩展设置，在 Gopeed 移除旧扩展后运行新版安装脚本，避免沿用旧目录。手动配对可运行 `./dl serve`，保持终端开启，在 Gopeed 中粘贴以下 Git 安装地址或从解压后的 [纯扩展 ZIP](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.3/dl-bridge-0.4.3.zip) 安装，填入服务地址和令牌。详见 [安装与排错](docs/gopeed.md)。
 
 ```text
 https://github.com/JeffeyChou/link-downloader-rust#gopeed/dl-bridge
