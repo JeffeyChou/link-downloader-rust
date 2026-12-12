@@ -1,6 +1,6 @@
 # Implementation and verification status
 
-This snapshot covers Gopeed extension **0.4.0** and its companion in the same checkout. The CLI crate uses a separate version. Use `dl capabilities` to inspect the installed build and `dl doctor` to check optional executables.
+This snapshot covers Gopeed extension **0.4.1** and its companion in the same checkout. The CLI crate uses a separate version. Use `dl capabilities` to inspect the installed build and `dl doctor` to check optional executables.
 
 ## What has been exercised
 
@@ -42,7 +42,7 @@ cargo test --locked -p dl-core --test native -- --ignored
 DL_TEST_BINARY="$PWD/target/release/dl" DL_TEST_MEDIA=1 python3 -m unittest discover -s tests -v
 ```
 
-For a Gopeed release, check both JavaScript entry points and package the unpaired extension from a clean checkout. The packager writes a versioned ZIP and a SHA-256 file under `dist/` and refuses to overwrite existing output. The archive contains the manifest, two scripts and the GPL-3.0-only license. Users still need the matching Rust service.
+For a Gopeed release, check both JavaScript entry points and package the unpaired extension from a clean checkout. The packager writes a versioned ZIP and a SHA-256 file under `dist/` and refuses to overwrite existing output. The archive contains the manifest, two scripts and the GPL-3.0-only license. The native archives below already embed this extension in the Rust executable.
 
 ```sh
 node --check gopeed/dl-bridge/index.js
@@ -51,3 +51,13 @@ python3 scripts/package-extension.py
 ```
 
 Keep the Gopeed installation directory, pairing token, state database, signed URLs, QR images, browser profiles and test downloads private. A release ZIP must never be built from the paired directory returned by `dl gopeed setup`.
+
+## Native releases
+
+[Release Gopeed packages](../.github/workflows/release.yml) builds the tagged source on Windows x64, Linux x64/ARM64 and macOS Intel/Apple Silicon. A push of `dl-bridge-vX.Y.Z` starts the workflow. To build a pre-existing tag, use **Actions → Release Gopeed packages → Run workflow** on main and enter the full tag. The tag must match the manifest version. The packaging helper comes from the workflow revision. The Rust binary, extension and license come from the tag.
+
+The build jobs run `cargo build --locked --release`. Each binary starts a temporary service on loopback, checks that setup paired the tagged extension, and stops the service. This tests the executable on the runner without a desktop, provider account or download history. Windows archives use ZIP. Linux and macOS archives use tar.gz to preserve executable permissions. Each native package includes `START.txt` and `LICENSE`. External media tools, browsers and Gopeed are separate installations.
+
+The publish job runs only after all builds pass. It checks that the tag still points to the built commit, computes `SHA256SUMS` for all six archives, and uploads missing assets. A new tag gets a draft for review. An existing release keeps its visibility and its previous assets. A conflicting same-name digest stops the upload. Use a new version for changed binaries. The release process does not sign or notarize executables.
+
+Verify a downloaded package against the matching entry in `SHA256SUMS` before extraction. Use `Get-FileHash .\dl-bridge-0.4.1-windows-x64.zip -Algorithm SHA256` in PowerShell, `sha256sum FILE` on Linux or `shasum -a 256 FILE` on macOS.

@@ -1,32 +1,48 @@
 # link-downloader-rust
 
-**简体中文** · [English](README.en.md) · [下载扩展](https://github.com/JeffeyChou/link-downloader-rust/releases/latest) · [实测与限制](docs/STATUS.md)
+**简体中文** · [English](README.en.md) · [下载程序和扩展](https://github.com/JeffeyChou/link-downloader-rust/releases/latest) · [实测与限制](docs/STATUS.md)
 
 在 Gopeed 里粘贴视频、图集或网盘链接，勾选文件后开始下载。Gopeed 管理目录、队列、暂停和继续，Rust 在本机处理登录、解析、私有网盘传输和校验。也可以直接使用 `dl` 命令行、JSON API 或 Python SDK。
 
 ## 用 Gopeed 开始下载
 
-需要桌面版 Gopeed 2.0 和同一台机器上的 Rust 服务。首次构建请安装稳定版 Rust（1.95 或更高） 和系统编译工具。视频站点按需使用 `yt-dlp`，分轨合并、播放列表封装和剪辑需要 `ffmpeg`。程序不会自动安装这些工具。
+安装 Gopeed 桌面版 2.0，下载与电脑匹配的 **0.4.1 平台包**。每个包中的 Rust 程序都内置了对应版本的扩展，直接解压即可，无需安装 Rust 或另下扩展。
+
+| 系统 | 下载 | 在解压后的程序目录运行 |
+| --- | --- | --- |
+| Windows x64 | [dl-bridge-0.4.1-windows-x64.zip](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.1/dl-bridge-0.4.1-windows-x64.zip) | `.\dl.exe gopeed setup` |
+| Linux x64 | [dl-bridge-0.4.1-linux-x64.tar.gz](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.1/dl-bridge-0.4.1-linux-x64.tar.gz) | `./dl gopeed setup` |
+| Linux ARM64 | [dl-bridge-0.4.1-linux-arm64.tar.gz](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.1/dl-bridge-0.4.1-linux-arm64.tar.gz) | `./dl gopeed setup` |
+| macOS Apple Silicon | [dl-bridge-0.4.1-macos-arm64.tar.gz](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.1/dl-bridge-0.4.1-macos-arm64.tar.gz) | `./dl gopeed setup` |
+| macOS Intel | [dl-bridge-0.4.1-macos-x64.tar.gz](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.1/dl-bridge-0.4.1-macos-x64.tar.gz) | `./dl gopeed setup` |
+
+1. 解压后在包含 `dl` 或 `dl.exe` 的目录打开终端，运行表中命令。Windows 使用 PowerShell。Linux 和 macOS 可用 `uname -m` 确认架构，`x86_64` 对应 x64，`aarch64` 或 `arm64` 对应 ARM64。
+2. 复制命令输出的 `extension_folder`。在 Gopeed「扩展 → 从文件夹安装」选择该目录。找不到入口时，连续点击安装按钮五次开启开发模式。**配对目录含本机令牌，请勿分享。**
+3. 粘贴链接并选择文件。按需扫码或选择独立浏览器。若 Gopeed 等待超时，完成登录后重新粘贴或继续任务。
+
+`setup` 会启动后台服务。Windows 和 Linux 重启电脑后可再运行同一命令。macOS 可以使用 `./dl gopeed setup --at-login`。用 `./dl gopeed status` 查看处理结果，用 `./dl gopeed stop` 停止服务。Windows 请将本文后续的 `./dl` 换成 `.\dl.exe`。
+
+运行 `./dl doctor` 检查可选工具。部分视频站点需要 `yt-dlp`，音视频合并、播放列表封装和剪辑需要 `ffmpeg`。这些工具和 Gopeed 需自行安装。Linux 包在 Ubuntu 24.04 构建，旧版 glibc 或 musl 系统可尝试源码构建。发行包未做开发者签名或 Apple 公证。校验文件见 [SHA256SUMS](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.1/SHA256SUMS)。
+
+<details>
+<summary>源码构建、升级或单独安装扩展</summary>
+
+源码构建需要稳定版 Rust 1.95 或更高版本和系统编译工具。Windows 源码目录内用 `.\dl.cmd`。
 
 ```sh
 git clone https://github.com/JeffeyChou/link-downloader-rust.git
 cd link-downloader-rust
 cargo build --locked --release -p dl-cli
-./dl doctor
 ./dl gopeed setup
 ```
 
-1. 复制 `setup` 输出的 `extension_folder`。在 Gopeed 的「扩展 → 从文件夹安装」选择该目录。找不到入口时，连续点击安装按钮五次开启开发模式。目录已在本机配对，**请勿上传或分享此目录**。
-2. 新建任务，粘贴链接并勾选资源。需要登录时按提示扫码或选择独立浏览器。若等待超时，完成登录后重新粘贴或继续任务。
-3. 用 `./dl gopeed status` 查看连接数、近期速度和处理结果。macOS 可用 `./dl gopeed setup --at-login` 在登录时启动服务。停止服务用 `./dl gopeed stop`。
-
-Windows 在 PowerShell 中用 `.\dl.cmd` 替换 `./dl`。启动脚本优先使用 release 构建。更新后请重新构建，停止旧服务并重新执行 `setup`。
-
-**通过 Git 或 ZIP 安装**时，公开扩展需要单独配对。构建后在交互终端运行 `./dl serve` 并保持运行，在 Gopeed 扩展页粘贴下方安装地址，或解压 [Release](https://github.com/JeffeyChou/link-downloader-rust/releases/latest) 中的 `dl-bridge-*.zip` 后从文件夹安装。把终端显示的地址和令牌填入扩展设置。两种配对流程任选其一。详见 [安装、升级与排错](docs/gopeed.md)。
+升级前先等任务结束，使用旧程序停止服务，再用新程序执行 `gopeed setup` 并重新安装输出的目录。手动配对可运行 `./dl serve`，保持终端开启，在 Gopeed 中粘贴以下 Git 安装地址或从解压后的 [纯扩展 ZIP](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.4.1/dl-bridge-0.4.1.zip) 安装，填入服务地址和令牌。详见 [安装与排错](docs/gopeed.md)。
 
 ```text
 https://github.com/JeffeyChou/link-downloader-rust#gopeed/dl-bridge
 ```
+
+</details>
 
 ## 可以粘贴哪些链接
 

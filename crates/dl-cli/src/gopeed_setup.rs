@@ -88,10 +88,17 @@ pub async fn run(home: PathBuf, command: GopeedControl) -> Result<Value, Fault> 
     let client = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(2))
+        .timeout(Duration::from_secs(5))
         .build()
         .map_err(|e| Fault::network("gopeed", e))?;
     let ready = || async {
+        // Windows can retry a refused connection beyond the HTTP deadline.
+        // Binding an unused loopback port avoids reporting a timeout as a
+        // conflicting service. Never infer a valid pairing from a bind error.
+        #[cfg(windows)]
+        if std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).is_ok() {
+            return Ok(false);
+        }
         match client.get(format!("{endpoint}/v1/health")).send().await {
             Err(e) if e.is_connect() => return Ok(false),
             Ok(r) => {

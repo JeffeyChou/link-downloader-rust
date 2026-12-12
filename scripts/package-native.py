@@ -21,16 +21,34 @@ def check_pairing(exe, source):
             port = sock.getsockname()[1]
 
         def control(action):
-            data = subprocess.check_output(
+            result = subprocess.run(
                 [exe, "--data", home, "gopeed", action, "--port", str(port)],
                 timeout=30,
+                stdout=subprocess.PIPE,
+                check=False,
             )
-            return json.loads(data)["data"]
+            response = json.loads(result.stdout)
+            if result.returncode:
+                error = response.get("error", {})
+                raise RuntimeError(
+                    f"gopeed {action} failed: {error.get('stage')} {error.get('code')}"
+                )
+            return response["data"]
 
         setup = control("setup")
         try:
             if not control("status")["running"]:
                 raise RuntimeError("Companion did not start")
+            if control("setup")["extension_folder"] != setup["extension_folder"]:
+                raise RuntimeError("Repeated setup did not reuse the same pairing")
+            other = subprocess.run(
+                [exe, "--data", home / "other", "gopeed", "setup", "--port", str(port)],
+                stdout=subprocess.PIPE,
+                timeout=30,
+                check=False,
+            )
+            if not other.returncode or json.loads(other.stdout)["error"]["code"] != "PORT_IN_USE":
+                raise RuntimeError("Setup must reject a different profile on the same port")
             paired = Path(setup["extension_folder"])
             original = source / "gopeed/dl-bridge"
             for filename in ("index.js", "discover.js"):

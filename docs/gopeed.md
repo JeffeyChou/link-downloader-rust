@@ -4,8 +4,14 @@
 
 ## 首次使用
 
+从 [Releases](https://github.com/JeffeyChou/link-downloader-rust/releases/latest) 下载包含系统和架构名称的平台包。Windows x64 选择 `windows-x64.zip`，用 PowerShell 在 `dl.exe` 所在目录运行 `.\dl.exe gopeed setup`。本文其余命令在 Windows 上同样用 `.\dl.exe` 替换 `./dl`。
+
+Linux 和 macOS 按架构选择对应的 `.tar.gz`，解压后进入包含 `dl` 的目录。下方以 Linux x64 为例。源码用户可在仓库根目录先执行 `./scripts/build-dl.sh`，再运行相同的 `setup` 命令。
+
 ```sh
-./scripts/build-dl.sh
+tar -xzf dl-bridge-0.4.1-linux-x64.tar.gz
+cd dl-bridge-0.4.1-linux-x64
+./dl doctor
 ./dl gopeed setup
 ```
 
@@ -23,17 +29,16 @@ Windows 和 Linux 上可以在登录桌面后执行 `dl gopeed setup`。同一�
 
 ## 手动安装公开扩展
 
-使用自动配对目录的用户可跳过本节。Git 安装与 ZIP 安装都需要同一版本的 Rust 服务。可从 [GitHub Releases](https://github.com/JeffeyChou/link-downloader-rust/releases) 下载对应标签的源码，解压后在项目根目录构建。
+使用自动配对目录的用户可跳过本节。Git 安装与 ZIP 安装都需要同一版本的 Rust 服务。直接使用平台包内的可执行文件，保持下面的命令运行。
 
 ```sh
-cargo build --locked --release -p dl-cli
 ./dl serve
 ```
 
 在本机交互终端运行并保持服务开启。如果默认端口已被原来的后台服务占用，等下载结束后先执行 `./dl gopeed stop`。服务仅在交互终端显示配对令牌，切勿把截图、令牌或含令牌的设置发给他人。
 
 - Git 安装跟随仓库默认分支。在 Gopeed 扩展页输入 `https://github.com/JeffeyChou/link-downloader-rust#gopeed/dl-bridge`，保留井号及其后的子目录。
-- 固定版本可下载 `dl-bridge-0.4.0.zip` 和同名 `.sha256`，在下载目录执行 `shasum -a 256 -c dl-bridge-0.4.0.zip.sha256`，解压到独立目录，再从包含 `manifest.json` 的文件夹安装。
+- 固定版本可下载 `dl-bridge-0.4.1.zip` 和同名 `.sha256`，在下载目录执行 `shasum -a 256 -c dl-bridge-0.4.1.zip.sha256`，解压到独立目录，再从包含 `manifest.json` 的文件夹安装。
 
 在扩展设置中填写终端打印的 `dl serve address` 和 `dl serve token`。另开终端执行 `./dl gopeed status` 检查服务。提示令牌错误时先核对是否使用了相同的 `DL_HOME`。若换回自动配对，停止前台服务，再执行 `./dl gopeed setup`，按上节步骤替换旧扩展。
 
