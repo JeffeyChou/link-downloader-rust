@@ -20,14 +20,25 @@ def check_pairing(exe, source):
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
 
-        def control(action):
-            result = subprocess.run(
-                [exe, "--data", home, "gopeed", action, "--port", str(port)],
-                timeout=30,
-                stdout=subprocess.PIPE,
-                check=False,
-            )
-            response = json.loads(result.stdout)
+        def control(action, profile=home, expected_error=None):
+            print(f"Checking gopeed {action}", flush=True)
+            # A detached Windows process may inherit an open pipe handle.
+            # Wait only for the command, never for EOF from its descendants.
+            with tempfile.TemporaryFile() as output:
+                result = subprocess.run(
+                    [exe, "--data", profile, "gopeed", action, "--port", str(port)],
+                    timeout=30,
+                    stdin=subprocess.DEVNULL,
+                    stdout=output,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+                output.seek(0)
+                response = json.load(output)
+            if expected_error:
+                if not result.returncode or response["error"]["code"] != expected_error:
+                    raise RuntimeError(f"Expected {expected_error} for another profile")
+                return
             if result.returncode:
                 error = response.get("error", {})
                 raise RuntimeError(
@@ -41,14 +52,7 @@ def check_pairing(exe, source):
                 raise RuntimeError("Companion did not start")
             if control("setup")["extension_folder"] != setup["extension_folder"]:
                 raise RuntimeError("Repeated setup did not reuse the same pairing")
-            other = subprocess.run(
-                [exe, "--data", home / "other", "gopeed", "setup", "--port", str(port)],
-                stdout=subprocess.PIPE,
-                timeout=30,
-                check=False,
-            )
-            if not other.returncode or json.loads(other.stdout)["error"]["code"] != "PORT_IN_USE":
-                raise RuntimeError("Setup must reject a different profile on the same port")
+            control("setup", home / "other", "PORT_IN_USE")
             paired = Path(setup["extension_folder"])
             original = source / "gopeed/dl-bridge"
             for filename in ("index.js", "discover.js"):

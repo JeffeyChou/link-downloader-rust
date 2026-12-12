@@ -81,6 +81,7 @@ jobs:
       - run: cargo build --locked --release -p dl-cli
         working-directory: source
       - name: Start, verify and stop the packaged companion
+        timeout-minutes: 3
         run: python packaging/scripts/package-native.py source ${{ needs.source.outputs.tag }} ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
