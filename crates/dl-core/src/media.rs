@@ -25,6 +25,8 @@ pub struct Tools {
 pub fn managed_tool(home: &Path, name: &str) -> PathBuf {
     let version = match name {
         "yt-dlp" => "2026.12.06",
+        // The Linux FFmpegBin 9.1 binaries require glibc 2.43. Support Ubuntu 24.04.
+        "ffmpeg" if cfg!(target_os = "linux") => "9.0.2",
         "ffmpeg" => "9.1",
         _ => unreachable!("unknown managed tool"),
     };

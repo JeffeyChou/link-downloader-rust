@@ -6,21 +6,21 @@ Paste a video, gallery or cloud link into Gopeed and choose the files to downloa
 
 ## Start with Gopeed
 
-Download **0.5.0** for your computer. The setup app includes the paired extension template. It detects Gopeed Desktop, yt-dlp and FFmpeg, downloads only missing components and verifies their SHA-256 digests. You need internet access for missing tools. No Rust or Python setup is required.
+Download **0.5.1** for your computer. The setup app includes the paired extension template. It detects Gopeed Desktop, yt-dlp and FFmpeg, downloads only missing components and verifies their SHA-256 digests. You need internet access for missing tools. No Rust or Python setup is required.
 
 | Platform | Installer | First launch |
 | --- | --- | --- |
-| Windows x64 | [EXE](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.0/dl-bridge-0.5.0-windows-x64.exe) | Run setup and leave pairing enabled on the last page |
-| macOS Apple Silicon | [DMG](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.0/dl-bridge-0.5.0-macos-arm64.dmg) | Drag Link Downloader to Applications, open it and choose Install or upgrade |
-| macOS Intel | [DMG](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.0/dl-bridge-0.5.0-macos-x64.dmg) | Same as above |
-| Linux x64 | [DEB](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.0/dl-bridge-0.5.0-linux-x64.deb) · [RPM](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.0/dl-bridge-0.5.0-linux-x64.rpm) | Install and launch Link Downloader from the app menu |
-| Linux ARM64 | [DEB](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.0/dl-bridge-0.5.0-linux-arm64.deb) · [RPM](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.0/dl-bridge-0.5.0-linux-arm64.rpm) | Same as above |
+| Windows x64 | [EXE](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.1/dl-bridge-0.5.1-windows-x64.exe) | Run setup and leave pairing enabled on the last page |
+| macOS Apple Silicon | [DMG](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.1/dl-bridge-0.5.1-macos-arm64.dmg) | Drag Link Downloader to Applications, open it and choose Install or upgrade |
+| macOS Intel | [DMG](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.1/dl-bridge-0.5.1-macos-x64.dmg) | Same as above |
+| Linux x64 | [DEB](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.1/dl-bridge-0.5.1-linux-x64.deb) · [RPM](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.1/dl-bridge-0.5.1-linux-x64.rpm) | Install and launch Link Downloader from the app menu |
+| Linux ARM64 | [DEB](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.1/dl-bridge-0.5.1-linux-arm64.deb) · [RPM](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.1/dl-bridge-0.5.1-linux-arm64.rpm) | Same as above |
 
 After setup, look for **dl bridge** in Gopeed → Extensions. Paste a link into a new task and select the files. Sign in with a QR code or browser if prompted. If the extension is missing, install from the paired folder shown by the installer. Click Install five times to reveal the folder option. This folder contains a private token.
 
 **Upgrading from 0.4.x** — Finish downloads, save extension settings and remove the previous extension from Gopeed first. Approve replacement of the old service and select startup at sign-in again. If you did not enable startup, run the launcher again after a restart.
 
-Linux packages target Ubuntu 24.04 or compatible glibc. Missing Gopeed on Linux requires `sudo` and APT or DNF. Browsers and gallery-dl remain optional separate installs. You can also use the [portable builds](https://github.com/JeffeyChou/link-downloader-rust/releases/latest) with `Install.cmd`, `Install.command` or `./install.sh`. See [setup, updates and removal](docs/installation.md) and [checksums](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.0/SHA256SUMS). Windows publisher signing and Apple notarization require certificates and are unavailable for this build.
+Linux packages target Ubuntu 24.04 or compatible glibc. Missing Gopeed on Linux requires `sudo` and APT or DNF. Browsers and gallery-dl remain optional separate installs. You can also use the [portable builds](https://github.com/JeffeyChou/link-downloader-rust/releases/latest) with `Install.cmd`, `Install.command` or `./install.sh`. See [setup, updates and removal](docs/installation.md) and [checksums](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.1/SHA256SUMS). Windows publisher signing and Apple notarization require certificates and are unavailable for this build.
 
 <details>
 <summary>Build from source, upgrade or install only the extension</summary>
@@ -34,7 +34,7 @@ cargo build --locked --release -p dl-cli
 ./dl gopeed setup
 ```
 
-For manual pairing, keep `./dl serve` running and enter its endpoint and token in the extension settings. Install the extracted [extension-only ZIP](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.0/dl-bridge-0.5.0.zip) or use the Git URL below. See the [Gopeed guide in Chinese](docs/gopeed.md).
+For manual pairing, keep `./dl serve` running and enter its endpoint and token in the extension settings. Install the extracted [extension-only ZIP](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.1/dl-bridge-0.5.1.zip) or use the Git URL below. See the [Gopeed guide in Chinese](docs/gopeed.md).
 
 ```text
 https://github.com/JeffeyChou/link-downloader-rust#gopeed/dl-bridge

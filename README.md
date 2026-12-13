@@ -6,21 +6,21 @@
 
 ## 用 Gopeed 开始下载
 
-选择系统对应的 **0.5.0 安装包**。首次运行会检测 Gopeed 桌面版、yt-dlp 和 FFmpeg，联网下载缺失项并校验 SHA-256。程序内置扩展，无需安装 Rust、Python 或另下扩展。
+选择系统对应的 **0.5.1 安装包**。首次运行会检测 Gopeed 桌面版、yt-dlp 和 FFmpeg，联网下载缺失项并校验 SHA-256。程序内置扩展，无需安装 Rust、Python 或另下扩展。
 
 | 系统 | 安装包 | 首次使用 |
 | --- | --- | --- |
-| Windows x64 | [EXE](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.0/dl-bridge-0.5.0-windows-x64.exe) | 双击安装，保留最后一步的自动配对选项 |
-| macOS Apple Silicon | [DMG](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.0/dl-bridge-0.5.0-macos-arm64.dmg) | 把 Link Downloader 拖入应用程序，打开后选择「安装或升级」 |
-| macOS Intel | [DMG](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.0/dl-bridge-0.5.0-macos-x64.dmg) | 同上 |
-| Linux x64 | [DEB](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.0/dl-bridge-0.5.0-linux-x64.deb) · [RPM](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.0/dl-bridge-0.5.0-linux-x64.rpm) | 安装后从应用菜单打开 Link Downloader |
-| Linux ARM64 | [DEB](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.0/dl-bridge-0.5.0-linux-arm64.deb) · [RPM](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.0/dl-bridge-0.5.0-linux-arm64.rpm) | 同上 |
+| Windows x64 | [EXE](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.1/dl-bridge-0.5.1-windows-x64.exe) | 双击安装，保留最后一步的自动配对选项 |
+| macOS Apple Silicon | [DMG](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.1/dl-bridge-0.5.1-macos-arm64.dmg) | 把 Link Downloader 拖入应用程序，打开后选择「安装或升级」 |
+| macOS Intel | [DMG](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.1/dl-bridge-0.5.1-macos-x64.dmg) | 同上 |
+| Linux x64 | [DEB](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.1/dl-bridge-0.5.1-linux-x64.deb) · [RPM](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.1/dl-bridge-0.5.1-linux-x64.rpm) | 安装后从应用菜单打开 Link Downloader |
+| Linux ARM64 | [DEB](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.1/dl-bridge-0.5.1-linux-arm64.deb) · [RPM](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.1/dl-bridge-0.5.1-linux-arm64.rpm) | 同上 |
 
 在 Gopeed「扩展」页看到 **dl bridge** 后，新建任务、粘贴链接并勾选文件。需要登录时按提示扫码或选择浏览器。扩展未出现时，从安装器显示的配对文件夹安装。找不到入口可连续点击安装按钮五次。目录含本机令牌，请勿分享。
 
 **从 0.4.x 升级**时，请先等下载结束，记下设置并在 Gopeed 移除旧扩展。安装时确认替换旧服务，并重新选择是否登录自启。没有启用自启时，重启后可再次运行启动器。
 
-Linux 包在 Ubuntu 24.04 构建，需要兼容的 glibc。Linux 上补装 Gopeed 需要 `sudo` 和 APT 或 DNF。浏览器和 gallery-dl 仍按需另装。也可下载[便携包](https://github.com/JeffeyChou/link-downloader-rust/releases/latest)并运行 `Install.cmd`、`Install.command` 或 `./install.sh`。见[升级、卸载与排错](docs/gopeed.md)和[校验文件](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.0/SHA256SUMS)。本版尚无 Windows 发布者签名或 Apple 公证。
+Linux 包在 Ubuntu 24.04 构建，需要兼容的 glibc。Linux 上补装 Gopeed 需要 `sudo` 和 APT 或 DNF。浏览器和 gallery-dl 仍按需另装。也可下载[便携包](https://github.com/JeffeyChou/link-downloader-rust/releases/latest)并运行 `Install.cmd`、`Install.command` 或 `./install.sh`。见[升级、卸载与排错](docs/gopeed.md)和[校验文件](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.1/SHA256SUMS)。本版尚无 Windows 发布者签名或 Apple 公证。
 
 <details>
 <summary>源码构建、升级或单独安装扩展</summary>
@@ -34,7 +34,7 @@ cargo build --locked --release -p dl-cli
 ./dl gopeed setup
 ```
 
-手动配对可运行 `./dl serve`，保持终端开启，在 Gopeed 中粘贴以下 Git 安装地址或从解压后的 [纯扩展 ZIP](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.0/dl-bridge-0.5.0.zip) 安装，填入服务地址和令牌。详见 [安装与排错](docs/gopeed.md)。
+手动配对可运行 `./dl serve`，保持终端开启，在 Gopeed 中粘贴以下 Git 安装地址或从解压后的 [纯扩展 ZIP](https://github.com/JeffeyChou/link-downloader-rust/releases/download/dl-bridge-v0.5.1/dl-bridge-0.5.1.zip) 安装，填入服务地址和令牌。详见 [安装与排错](docs/gopeed.md)。
 
 ```text
 https://github.com/JeffeyChou/link-downloader-rust#gopeed/dl-bridge

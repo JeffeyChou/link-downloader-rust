@@ -4,7 +4,7 @@
 
 ## 首次使用
 
-从 [Releases](https://github.com/JeffeyChou/link-downloader-rust/releases/latest) 选择 0.5.0 安装包。安装器会检测已有 Gopeed、yt-dlp、FFmpeg，下载缺失项并核对内置 SHA-256。需要访问 GitHub Releases。浏览器和 gallery-dl 仍按需自行安装。
+从 [Releases](https://github.com/JeffeyChou/link-downloader-rust/releases/latest) 选择 0.5.1 安装包。安装器会检测已有 Gopeed、yt-dlp、FFmpeg，下载缺失项并核对内置 SHA-256。需要访问 GitHub Releases。浏览器和 gallery-dl 仍按需自行安装。
 
 | 平台 | 安装方式 | 便携版入口 | 登录自启 |
 | --- | --- | --- | --- |
@@ -56,7 +56,7 @@ Linux 系统包用 `dl-bridge`，macOS 应用内的命令在 `/Applications/Link
 在本机交互终端运行并保持服务开启。如果默认端口已被原来的后台服务占用，等下载结束后先执行 `./dl gopeed stop`。服务仅在交互终端显示配对令牌，切勿把截图、令牌或含令牌的设置发给他人。
 
 - Git 安装跟随仓库默认分支。在 Gopeed 扩展页输入 `https://github.com/JeffeyChou/link-downloader-rust#gopeed/dl-bridge`，保留井号及其后的子目录。
-- 固定版本可下载 `dl-bridge-0.5.0.zip` 和同名 `.sha256`，在下载目录执行 `shasum -a 256 -c dl-bridge-0.5.0.zip.sha256`，解压到独立目录，再从包含 `manifest.json` 的文件夹安装。
+- 固定版本可下载 `dl-bridge-0.5.1.zip` 和同名 `.sha256`，在下载目录执行 `shasum -a 256 -c dl-bridge-0.5.1.zip.sha256`，解压到独立目录，再从包含 `manifest.json` 的文件夹安装。
 
 在扩展设置中填写终端打印的 `dl serve address` 和 `dl serve token`。另开终端执行 `./dl gopeed status` 检查服务。提示令牌错误时先核对是否使用了相同的 `DL_HOME`。若换回自动配对，停止前台服务，再执行 `./dl gopeed setup`，按上节步骤替换旧扩展。
 

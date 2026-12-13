@@ -50,9 +50,9 @@
       "sha256": "babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046"
     },
     "ffmpeg": {
-      "url": "https://github.com/Tyrrrz/FFmpegBin/releases/download/9.1/ffmpeg-linux-x64.zip",
-      "sha256": "baac9138100d0b53e08c288d84acd9dcf4df3619d61db9171ab73ac553510b25",
-      "executable_sha256": "e6acd082b9b7b43cc825d5cd3c3f7869af4bdd2d5af5a0b30ce24107c6e176cd"
+      "url": "https://github.com/Tyrrrz/FFmpegBin/releases/download/9.0.2/ffmpeg-linux-x64.zip",
+      "sha256": "2483332318255c1001facbc6a6bf91941e5f35651bf8b7d4cfd768e1da18567f",
+      "executable_sha256": "fcebbb52150a44791053467d0ee990ddc1451cda92129b8efd222c74e49d98ba"
     },
     "deb": {
       "url": "https://github.com/GopeedLab/gopeed/releases/download/v2.0.0/Gopeed-v2.0.0-linux-amd64.deb",
@@ -69,9 +69,9 @@
       "sha256": "08f4e51c5b8ed97db1a9ee4b0a30d4865472223f8ebb8684dc343f726e2cac31"
     },
     "ffmpeg": {
-      "url": "https://github.com/Tyrrrz/FFmpegBin/releases/download/9.1/ffmpeg-linux-arm64.zip",
-      "sha256": "749fce02858ecc92744ca20d0a4fad70471a89207a5e9dd0dc9d544397b0668b",
-      "executable_sha256": "aeb9ae5643cd413a9b675520d995e68e93d1584df5acede6017874aeee0e5b6e"
+      "url": "https://github.com/Tyrrrz/FFmpegBin/releases/download/9.0.2/ffmpeg-linux-arm64.zip",
+      "sha256": "4d756cbae5e3c4af824956325f9d3fb5b624791ae692dc719703cf54991dc67b",
+      "executable_sha256": "7f52b70881b27a093f2a8bee9b961749f95c68af92a6ba7e44078abd0fcaf496"
     },
     "deb": {
       "url": "https://github.com/GopeedLab/gopeed/releases/download/v2.0.0/Gopeed-v2.0.0-linux-arm64.deb",
