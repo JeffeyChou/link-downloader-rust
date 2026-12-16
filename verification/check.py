@@ -58,9 +58,14 @@ def main():
     obligations['package_requires_digest_and_nonempty_bounded_size']=smt('package_allowed',
         '(assert admitted) (assert (or (not verified) (= size (_ bv0 64)) (bvugt size (_ bv268435456 64))))')
     limits=(ROOT/'crates/dl-core/src/pan/concurrency.rs').read_text()
-    assert 'crate::safety::upstream_admit(' in limits
+    assert limits.count('crate::safety::upstream_admit(')==1
+    assert limits.index('let cancelled = cancel.is_cancelled()') < limits.index('crate::safety::upstream_admit(') < limits.index('s.active += 1')
     obligations['upstream_permit_never_exceeds_limit']=smt('upstream_admit',
         '(assert admitted) (assert (or (bvuge active limit) (bvugt (bvadd active (_ bv1 64)) (_ bv16 64))))')
+    obligations['cancelled_waiter_cannot_start_a_cloud_read']=smt('upstream_admit',
+        '(assert cancelled) (assert admitted)')
+    obligations['live_waiter_can_use_available_capacity']=smt('upstream_admit',
+        '(assert (not cancelled)) (assert (bvult active limit)) (assert (bvule limit (_ bv16 64))) (assert (not admitted))')
     obligations['bridge_slice_within_fetched_block']=smt('bridge_read_bounds',
         '(assert admitted) (assert (or (bvugt start offset) (bvugt offset (ite (bvult end stop) end stop)) (bvugt stop size) (bvugt (bvsub stop start) (_ bv4194304 64))))')
     accounts=(ROOT/'crates/dl-core/src/store/quark_accounts.rs').read_text()
@@ -68,6 +73,8 @@ def main():
     obligations['quark_bound_identity_cannot_be_reassigned']=smt('quark_generation_reusable',
         '(assert admitted) (assert (or (and identified (not same_subject)) (and (not identified) (not same_grant))))')
     bridge=(ROOT/'crates/dl-core/src/pan/gopeed.rs').read_text()
+    assert 'window.enter(&demand.client).await?' in bridge
+    assert bridge.index('window.enter(&demand.client).await?') < bridge.index('read_block(self, probe,')
     assert "crate::safety::bridge_read_bounds(" in bridge
     assert bridge.index('crate::safety::bridge_block_allowed(')<bridge.index('cache.blocks.insert(index')
     assert bridge.index('mega::verify(')<bridge.index('crate::safety::bridge_block_allowed(')
@@ -93,6 +100,7 @@ def main():
     # apparently fitting write can overflow; without done==0 a 200 can append.
     weak='(and (bvule (bvadd (bvadd start done) chunk) cap) (or (not known) (bvule (bvadd (bvadd start done) chunk) end)))'
     negatives={
+        'ignored_cancelled_waiter':smt('upstream_admit','(assert cancelled) (assert admitted)','sat','(and (bvult active limit) (bvule limit (_ bv16 64)))'),
         'removed_package_digest_check':smt('package_allowed','(assert admitted) (assert (not verified))','sat','(= size (_ bv1 64))'),
         'removed_overflow_checks':smt('chunk_allowed',f'(assert admitted)\n(assert (not {physical}))','sat',weak),
         'removed_retained_byte_check':smt('fresh_whole_allowed','(assert admitted)\n(assert (not (= done (_ bv0 64))))','sat','(and ok first known (= start (_ bv0 64)) (= end size))'),

@@ -24,6 +24,7 @@ struct Rate {
     baseline: Option<(u8, f64)>,
     hold_until: Instant,
     last: f64,
+    last_block: Option<Instant>,
 }
 impl Rate {
     fn new(fixed: u8, now: Instant) -> Self {
@@ -36,9 +37,13 @@ impl Rate {
             baseline: None,
             hold_until: now,
             last: 0.,
+            last_block: None,
         }
     }
     fn observe(&mut self, now: Instant, bytes: u64, throttled: bool) {
+        if bytes > 0 {
+            self.last_block = Some(now);
+        }
         if throttled && self.fixed == 0 {
             self.limit = (self.limit / 2).max(1);
             self.baseline = None;
@@ -70,6 +75,22 @@ impl Rate {
         if self.limit < 16 {
             self.baseline = Some((self.limit, self.last));
             self.limit = (self.limit * 2).min(16);
+        }
+    }
+    // Gopeed times out an idle HTTP body after 15 seconds. A completed
+    // adaptive window can be minutes old while slow reads are still active.
+    fn reported_rate(&self, now: Instant) -> u64 {
+        if self
+            .last_block
+            .is_none_or(|at| now.duration_since(at) >= Duration::from_secs(15))
+        {
+            return 0;
+        }
+        let elapsed = now.duration_since(self.started);
+        if elapsed >= Duration::from_secs(6) {
+            (self.bytes as f64 / elapsed.as_secs_f64()) as u64
+        } else {
+            self.last as u64
         }
     }
 }
@@ -115,16 +136,20 @@ impl Window {
     }
     pub(super) fn status(&self) -> serde_json::Value {
         let s = self.state.lock().unwrap();
-        serde_json::json!({"automatic":s.fixed==0,"limit":s.limit,"active":s.active,"bytes_per_second":s.last as u64})
+        serde_json::json!({"automatic":s.fixed==0,"limit":s.limit,"active":s.active,"bytes_per_second":s.reported_rate(Instant::now())})
     }
     pub(super) async fn enter(&self, cancel: &CancellationToken) -> Result<Permit<'_>, Fault> {
         loop {
             let notified = self.notify.notified();
             {
                 let mut s = self.state.lock().unwrap();
-                if crate::safety::upstream_admit(s.active.into(), s.limit.into()) {
+                let cancelled = cancel.is_cancelled();
+                if crate::safety::upstream_admit(s.active.into(), s.limit.into(), cancelled) {
                     s.active += 1;
                     return Ok(Permit(self));
+                }
+                if cancelled {
+                    return Err(Fault::cancelled());
                 }
             }
             tokio::select! {_=notified=>{},_=cancel.cancelled()=>return Err(Fault::cancelled())}
@@ -172,6 +197,18 @@ mod tests {
         stop.cancel();
         assert!(window.enter(&stop).await.is_err());
         drop(permit);
+        assert!(window.enter(&stop).await.is_err());
         assert!(window.enter(&token).await.is_ok());
+    }
+    #[test]
+    fn old_window_does_not_report_progress_during_a_stall() {
+        let start = Instant::now();
+        let mut s = Rate::new(2, start);
+        let at = |seconds| start + Duration::from_secs(seconds);
+        s.observe(at(8), 16 << 20, false);
+        assert_eq!(s.reported_rate(at(10)), 2 << 20);
+        assert_eq!(s.reported_rate(at(28)), 0);
+        s.observe(at(40), 4 << 20, false);
+        assert_eq!(s.reported_rate(at(40)), 1 << 17);
     }
 }

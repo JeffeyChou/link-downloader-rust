@@ -32,7 +32,7 @@ python3 verification/check.py
 
 Z3 checks every possible unsigned 64-bit parameter and Boolean flag, not a list
 of example sizes. Arithmetic specifications use widened 66-bit sums, so modular
-wraparound cannot masquerade as a valid small write. Thirteen obligations establish:
+wraparound cannot masquerade as a valid small write. The fifteen checks cover the following properties.
 
 1. An admitted chunk does not overflow, exceed the content cap, or cross a known
    segment end.
@@ -55,6 +55,8 @@ wraparound cannot masquerade as a valid small write. Thirteen obligations establ
 11. The requested bridge byte slice fits inside the fetched block.
 12. Admitting another upstream read keeps the count within the configured limit and the absolute ceiling of 16.
 13. A package passed to extraction or publication must have a matching digest and a length in 1..=268435456 bytes. The checker treats the digest comparison as an input. It trusts SHA-256, the reviewed pins, the TLS and GitHub release metadata for updates, and the user's private installation directory. It cannot certify upstream software or OS installer behavior.
+14. A waiter observed as cancelled cannot acquire an upstream permit, even when capacity is free.
+15. A live waiter with fewer active reads than the configured limit (at most 16) passes the admission predicate.
 
 MEGA CTR starts at the already-checked absolute byte position. The transform
 operates on a mutable slice of the same length. Finalization repeats the MAC
@@ -70,7 +72,7 @@ whole response. The runner also checks those call sites structurally; that is a
 maintenance guard, **not** a whole-program proof of the caller. Validator,
 Content-Range, response-length and final-size checks remain in place.
 
-Three mutation controls remove overflow protection, the retained-byte condition and the package digest check.
+Four mutation controls remove overflow protection, the retained-byte condition, the package digest check and the waiter cancellation check.
 The solver must find a counterexample for each. This demonstrates that these
 obligations distinguish unsafe predicates instead of passing vacuously.
 
@@ -106,3 +108,5 @@ The Quark profile generation guard reuses a generation only when both identified
 
 
 The upstream admission guard proves that granting one new request keeps the count within the current limit of at most 16. Lowering the limit drains existing reads without admitting additional ones. The bridge slice predicate proves the requested sub-slice fits its bounded block for all u64 offsets and sizes. A stripe lease spans the upstream read. Independent stripes can fetch concurrently, with cache mutation serialized under a second lease after reloading the committed bitmap. Final verification holds that lease even if the response consumer disconnects. The throughput estimator and OS scheduling are outside the proof.
+
+The cancellation input is sampled while holding the per-file rate lock. A disconnect after that sample may leave one admitted attempt per permit. Each worker keeps its stripe through validation and commit. The worker can finish the bounded request for up to 90 seconds after disconnect. The service shutdown token still cancels network I/O. Every retry needs fresh admission. The SMT checks assume the cancellation input reflects the token at the sample. They do not model scheduling, timer delivery, HTTP teardown, eventual progress or fairness. A loopback test drops a reader during an incomplete response, checks that a reconnect obtains the validated bytes without another upstream response, and exercises shutdown during a read.

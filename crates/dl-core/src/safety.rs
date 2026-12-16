@@ -4,8 +4,8 @@ pub fn package_allowed(size: u64, verified: bool) -> bool {
     (verified && (!(size == 0)) && (size <= 268435456))
 }
 #[allow(clippy::nonminimal_bool, unused_parens)]
-pub(crate) fn upstream_admit(active: u64, limit: u64) -> bool {
-    ((active <= limit) && (!(active == limit)) && (limit <= 16))
+pub(crate) fn upstream_admit(active: u64, limit: u64, cancelled: bool) -> bool {
+    ((!cancelled) && (active <= limit) && (!(active == limit)) && (limit <= 16))
 }
 #[allow(clippy::nonminimal_bool, unused_parens)]
 pub(crate) fn bridge_read_bounds(start: u64, stop: u64, offset: u64, end: u64, size: u64) -> bool {

@@ -14,8 +14,8 @@ GUARDS = {
         [('size','u64'),('verified','bool')],
         'verified and not size == 0 and size <= 268435456'),
     'upstream_admit': (
-        [('active','u64'),('limit','u64')],
-        'active <= limit and not active == limit and limit <= 16'),
+        [('active','u64'),('limit','u64'),('cancelled','bool')],
+        'not cancelled and active <= limit and not active == limit and limit <= 16'),
     'bridge_read_bounds': (
         [('start','u64'),('stop','u64'),('offset','u64'),('end','u64'),('size','u64')],
         'start <= offset and offset <= end and end <= size and offset <= stop and stop <= size and stop - start <= 4194304'),

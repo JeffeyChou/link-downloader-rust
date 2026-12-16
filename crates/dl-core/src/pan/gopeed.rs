@@ -15,6 +15,22 @@ use std::{
 use tokio_util::sync::CancellationToken;
 
 pub const BLOCK: u64 = 4 << 20;
+
+// A local HTTP body can disappear while its current block is still arriving.
+// Only an already admitted attempt may outlive that body. Waiting for a stripe,
+// waiting for capacity, refreshing a URL and starting a retry require demand.
+struct BlockDemand {
+    client: CancellationToken,
+    shutdown: CancellationToken,
+}
+impl BlockDemand {
+    async fn abandoned(&self) {
+        self.client.cancelled().await;
+        // Bound the remaining lifetime even when a peer trickles data forever.
+        tokio::time::sleep(std::time::Duration::from_secs(90)).await;
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Ticket {
     #[serde(default)]
@@ -393,13 +409,17 @@ impl Engine {
         probe: &Probe,
         mut source: crate::model::Source,
         range: std::ops::Range<u64>,
-        cancel: &CancellationToken,
+        demand: &BlockDemand,
     ) -> Result<Vec<u8>, Fault> {
         let window = self.limits.get(id);
         let mut refreshed = false;
+        let cancel = &demand.client;
         for attempt in 0..=3 {
-            let permit = window.enter(cancel).await?;
-            let result = read_block(self, probe, &source, range.start, range.end, cancel).await;
+            let permit = window.enter(&demand.client).await?;
+            let result = tokio::select! {
+                result = read_block(self, probe, &source, range.start, range.end, &demand.shutdown) => result,
+                _ = demand.abandoned() => return Err(Fault::cancelled()),
+            };
             window.record(
                 result.as_ref().map_or(0, |v| v.len() as u64),
                 result
@@ -411,7 +431,7 @@ impl Engine {
                 Ok(data) => return Ok(data),
                 Err(e) => e,
             };
-            if attempt == 3 {
+            if attempt == 3 || cancel.is_cancelled() {
                 return Err(error);
             }
             match error.code.as_str() {
@@ -498,6 +518,31 @@ impl Engine {
         end: u64,
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>, Fault> {
+        let demand = BlockDemand {
+            client: cancel.child_token(),
+            shutdown: cancel.clone(),
+        };
+        let _disconnect = demand.client.clone().drop_guard();
+        let engine = self.clone();
+        let id = id.to_owned();
+        // Dropping the response drops the join handle and cancels client
+        // demand. The worker owns the stripe through validation and commit,
+        // so a reconnect can pick up the completed block without refetching.
+        tokio::spawn(async move { engine.read_cloud_block(&id, offset, end, demand).await })
+            .await
+            .map_err(|_| fault("WORKER_FAILED", "Cloud block worker failed"))?
+    }
+    async fn read_cloud_block(
+        &self,
+        id: &str,
+        offset: u64,
+        end: u64,
+        demand: BlockDemand,
+    ) -> Result<Vec<u8>, Fault> {
+        let cancel = &demand.client;
+        if cancel.is_cancelled() {
+            return Err(Fault::cancelled());
+        }
         let t = self.ticket(id)?;
         let probe_id = t
             .probe
@@ -551,7 +596,7 @@ impl Engine {
             let mut bytes = if size == 0 {
                 Vec::new()
             } else {
-                self.read_recovering(id, &probe, source, start..stop, cancel)
+                self.read_recovering(id, &probe, source, start..stop, &demand)
                     .await?
             };
             if let Some(key) = &mega {
@@ -561,7 +606,7 @@ impl Engine {
         }
         // Serialize only cache mutation and final verification. A snapshot
         // taken before network I/O is never used to publish a new bitmap.
-        let commit = self.ticket_lock(id, "lock", cancel).await?;
+        let commit = self.ticket_lock(id, "lock", &demand.shutdown).await?;
         let mut cache = self
             .store
             .optional_document::<Cache>(&key)?
@@ -766,13 +811,7 @@ mod tests {
     use super::*;
     use crate::model::Source;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    #[tokio::test]
-    async fn disjoint_blocks_fetch_in_parallel_and_duplicates_coalesce() {
-        let home = tempfile::tempdir().unwrap();
-        let engine = Engine::open(home.path()).unwrap();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let source = Source::url(format!("http://{}/file", listener.local_addr().unwrap()));
-        let size = BLOCK + 1;
+    fn prepared_ticket(engine: &Engine, source: &Source, size: u64) -> String {
         let probe = Probe {
             id: uuid::Uuid::new_v4().to_string(),
             name: "asset".into(),
@@ -785,7 +824,7 @@ mod tests {
             variants: vec![],
             preview: false,
         };
-        engine.store.put_probe(&probe, &source).unwrap();
+        engine.store.put_probe(&probe, source).unwrap();
         let id = uuid::Uuid::new_v4().to_string();
         let ticket = Ticket {
             quark_account_id: None,
@@ -806,6 +845,64 @@ mod tests {
             .store
             .put_document(&ticket_key(&id).unwrap(), &ticket)
             .unwrap();
+        id
+    }
+
+    #[tokio::test]
+    async fn disconnect_preserves_admitted_block_but_shutdown_cancels_it() {
+        for shutdown in [false, true] {
+            let home = tempfile::tempdir().unwrap();
+            let engine = Engine::open(home.path()).unwrap();
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let source = Source::url(format!("http://{}/file", listener.local_addr().unwrap()));
+            let id = prepared_ticket(&engine, &source, 4);
+            let stop = CancellationToken::new();
+            let local_request = {
+                let (engine, id, stop) = (engine.clone(), id.clone(), stop.clone());
+                tokio::spawn(async move { engine.gopeed_read(&id, 0, 4, &stop).await })
+            };
+            let timeout = std::time::Duration::from_secs(3);
+            let (mut socket, _) = tokio::time::timeout(timeout, listener.accept())
+                .await
+                .unwrap()
+                .unwrap();
+            let mut buf = [0; 4096];
+            assert!(socket.read(&mut buf).await.unwrap() > 0);
+            socket.write_all(b"HTTP/1.1 206 Partial Content\r\nETag: \"v1\"\r\nContent-Range: bytes 0-3/4\r\nContent-Length: 4\r\nConnection: close\r\n\r\nab").await.unwrap();
+            // Simulate the downstream HTTP body being dropped during a read.
+            local_request.abort();
+            assert!(local_request.await.unwrap_err().is_cancelled());
+            if shutdown {
+                stop.cancel();
+                tokio::time::timeout(timeout, async {
+                    while !engine.active_cloud_transfers().is_empty() {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await
+                .unwrap();
+                assert_eq!(engine.gopeed_status(&id).unwrap()["cached_blocks"], 0);
+            } else {
+                socket.write_all(b"cd").await.unwrap();
+                // No second accept. Retrying must reuse the original read.
+                let bytes = tokio::time::timeout(timeout, engine.gopeed_read(&id, 1, 4, &stop))
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(bytes, b"bcd");
+                assert_eq!(engine.gopeed_status(&id).unwrap()["state"], "complete");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn disjoint_blocks_fetch_in_parallel_and_duplicates_coalesce() {
+        let home = tempfile::tempdir().unwrap();
+        let engine = Engine::open(home.path()).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let source = Source::url(format!("http://{}/file", listener.local_addr().unwrap()));
+        let size = BLOCK + 1;
+        let id = prepared_ticket(&engine, &source, size);
         let server = tokio::spawn(async move {
             let mut sockets = Vec::new();
             // Neither response starts until both disjoint requests arrive.

@@ -424,7 +424,8 @@ pub async fn data(
     }
     use futures_util::StreamExt;
     // Keep a short bounded pipeline even when Gopeed only opens a single
-    // connection. Dropping the response cancels all unconsumed reads.
+    // connection. Dropping the response cancels queued reads. An admitted
+    // block may still finish and populate the cache for the next request.
     let block = dl_core::pan::gopeed::BLOCK;
     let stream = futures_util::stream::iter(start / block..end.div_ceil(block))
         .map(move |index| {

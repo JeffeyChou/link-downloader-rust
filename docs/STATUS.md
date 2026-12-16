@@ -21,6 +21,36 @@ This snapshot covers Gopeed extension **0.5.1** and its companion in the same ch
 
 ## Transfer performance
 
+On 2026-12-16, Gopeed Desktop 2.0 on macOS repeatedly timed out while a
+Quark block was still arriving. Some 4 MiB responses took 25–40 seconds,
+longer than the [15-second HTTP body read timeout](https://github.com/GopeedLab/gopeed/blob/v2.0.0/internal/protocol/http/fetcher.go#L32-L38).
+Dropping the local response used to discard unfinished reads. The bridge
+now lets admitted attempts finish the current block for at most 90 seconds
+after disconnect. Queued work loses admission and each retry needs live
+demand. Status stops reporting stale throughput after 15 seconds without
+a completed block. Local tests cover disconnection during a response,
+retry from the validated cache, shutdown and cancelled permit acquisition.
+The live tasks retained their original byte counts across pause, service
+restart and resume. The change cannot guarantee a minimum upstream speed
+or continuous writes while waiting for a slow block.
+
+Both tasks completed, totaling 24,896,439,290 bytes. The two outputs
+matched the storage service's CRC64 values, all 5,937 persisted SHA-256
+block digests and the multipart ETags reconstructed from 20 MiB parts
+(605 and 583 parts). Both cache payloads were released. The separate
+Quark web API `md5` fields differed from the local whole-file MD5s.
+The cause of that metadata discrepancy remains unconfirmed. The
+production Quark check uses the OSS CRC64 response header. Reconstructing
+the ETags was an independent check specific to these two objects.
+FFmpeg decoded the first video and audio tracks of both outputs from
+start to finish with no reported errors.
+
+Gopeed wrote an aggregate 7.40 MB/s over the 55-minute, 39-second
+post-restart sample. The fastest approximately one-minute window averaged
+10.62 MB/s. File-level settings varied during the run. Holding the limit
+at eight per file, aggregate throughput changed substantially over time.
+This measurement did not reproduce the earlier 27 MB/s rate.
+
 On one Quark account, a 72-second run with two active files averaged 27.40 MB/s in adaptive mode. A separate 64-second run with three files averaged 28.38 MB/s. Network, cache and account conditions varied. These samples cannot establish a guaranteed rate or a controlled speedup. Use `dl gopeed status` to inspect current reads. The [Gopeed settings](gopeed.md) explain the per-file limit, backoff and automatic probing.
 
 ## Development checks
